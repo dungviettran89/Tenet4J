@@ -12,3 +12,5 @@ pub mod Arithmetic
 pub mod Compare
 pub mod Convert
 pub mod Double
+pub mod Rounding
+pub mod DoubleLaws

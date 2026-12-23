@@ -135,6 +135,16 @@ The build downloads the AnTT binary once from this repository's releases and che
 its SHA-256 checksum. To build without a network, pass
 `-Dantt.url=file:/path/to/antt-linux-x86_64.tar.gz`.
 
+## Examples
+
+- [Apache Commons Numbers](examples/commons-numbers): `gcd`, `lcm`, `pow` and unsigned
+  division in `ArithmeticUtils`
+- [A fork of OpenGamma Strata](https://github.com/dungviettran89/Strata): the rounding of
+  `Decimal`, and the FX option premium in `BlackFormulaRepository`. The premium is at least
+  zero and never NaN, a call is at most the forward, and a put is at most the strike
+
+For lemmas about `double`, use the modules `java.DoubleLaws` and `java.Rounding`.
+
 ## License
 
 Apache-2.0. See [NOTICE](NOTICE) for the third-party parts.

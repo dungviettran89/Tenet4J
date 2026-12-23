@@ -1,0 +1,263 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `round` gives, in units of the format's smallest value, and why a larger fraction rounds to
+-- a larger value. The facts are about natural numbers only. The order of the steps (the length of a
+-- number, the digits that are kept, the value) follows Rattle's proofs.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from java.Arithmetic use closest
+from java.Float use Float, Format, binary32, binary64, down, emax, fin, inf, low, nan, prec, up
+from java.Convert use rounded
+from java.Integer use negsuc, pos, ℤ
+from java.Round use climb, count_trailing_zeros, minus, odd, round, size, span, under, units
+from native.Bits use lt-two-pow_self, two-pow-le-two-pow, two-pow-pos
+from native.Nat use
+    div-add-mod', div-div-eq-div-mul, div-lt_iff_lt-mul, div-mul-le_self, le-div_iff_mul-le,
+    lt_of_mul-lt-mul_right, le_of_mul-le-mul_right, mul-le-mul_right,
+    mul-lt-mul_of_pos_right, mul-pos, pow-add
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── The length of a number
+
+-- n has z binary digits.
+abbrev Length : ℕ → ℕ → Type 0
+Length n z = (n < 2 ^ z) × (0 < z → 2 ^ z ≤ 2 * n)
+
+length-shift : (n s z : ℕ) → (0 < s → 2 ^ s ≤ n) → Length (n / 2 ^ s) z → Length n (s + z)
+length-shift n s z reaches (fits, leads) =
+    (omega only ((div-lt_iff_lt-mul (two-pow-pos s)).0 fits, pow-add 2 s z),
+      λ some. grind_qf only (some, reaches, pow-add 2 s z, div-mul-le_self n (2 ^ s),
+        λ (more : 0 < z). mul-le-mul_right (2 ^ s) (leads more)))
+
+quotient-lt : (n j k : ℕ) → n < 2 ^ (j + k) → n / 2 ^ k < 2 ^ j
+quotient-lt n j k fits = (div-lt_iff_lt-mul (two-pow-pos k)).1 (omega only (fits, pow-add 2 j k))
+
+span-length : (k n : ℕ) → n < 2 ^ (2 ^ k) → Length n (span k n)
+span-length zero zero fits = omega
+span-length zero (suc zero) fits = omega
+span-length zero (suc (suc n)) fits = absurd omega
+span-length (suc k) n fits =
+    length-shift n _ _ grind_qf (span-length k _ (quotient-lt n (2 ^ k) _ grind_qf))
+
+climb-fits : (d : ℕ) (b : Bool) (j n : ℕ)
+    → (b ≡ true → n < 2 ^ (2 ^ j))
+    → n < 2 ^ (2 ^ (j + d))
+    → n < 2 ^ (2 ^ climb d b j n)
+climb-fits zero b j n here last = grind_qf
+climb-fits (suc d) true j n here last = here refl
+climb-fits (suc d) false j n here last = climb-fits d _ (suc j) n (λ h. grind_qf) grind_qf
+
+size-length : (n : ℕ) → Length n (size n)
+size-length n =
+    span-length _ n
+      (climb-fits n _ 0 n (λ h. grind_qf)
+        (grind_qf (lt-two-pow_self n, lt-two-pow_self (2 ^ n))))
+
+size-reaches : (n j : ℕ) → j < size n → 2 ^ j ≤ n
+size-reaches n j below =
+    omega only (two-pow-le-two-pow (suc j) (size n) below, pow-add 2 j 1, (size-length n).1 (omega only below))
+
+size_mono : (a b : ℕ) → a ≤ b → size a ≤ size b
+size_mono a b order =
+    grind_qf only (order, (size-length b).0, size-reaches a (size b))
+
+-- ── The whole number closest to a fraction
+
+quotient_mono : (a b c d : ℕ) → 0 < b → 0 < d → a * d ≤ c * b → a / b ≤ c / d
+quotient_mono a b c d b_pos d_pos order =
+    (le-div_iff_mul-le d_pos).1
+      (le_of_mul-le-mul_right (omega only (order, mul-le-mul_right d (div-mul-le_self a b))) b_pos)
+
+rest_mono : (a b c d : ℕ) → a * d ≤ c * b → a / b ≡ c / d → a % b * d ≤ c % d * b
+rest_mono a b c d order same = omega only (order, ap (λ x. x * d) (div-add-mod' a b),
+    ap (λ x. x * b) (div-add-mod' c d), ap (λ x. x * b * d) same)
+
+half-le : (r b t d : ℕ) → r * d ≤ t * b → 0 < b → b ≤ r * 2 → d ≤ t * 2
+half-le r b t d order b_pos half =
+    le_of_mul-le-mul_right (omega only (order, mul-le-mul_right d half)) b_pos
+
+half-lt : (r b t d : ℕ) → r * d ≤ t * b → 0 < d → b < r * 2 → d < t * 2
+half-lt r b t d order d_pos half =
+    lt_of_mul-lt-mul_right b (omega only (order, mul-lt-mul_of_pos_right half d_pos))
+
+closest_mono : (a b c d : ℕ) → 0 < b → 0 < d → a * d ≤ c * b → closest a b ≤ closest c d
+closest_mono a b c d b_pos d_pos order = grind_qf only (quotient_mono a b c d b_pos d_pos order,
+    λ (same : a / b ≡ c / d). half-le _ _ _ _ (rest_mono a b c d order same) b_pos,
+    λ (same : a / b ≡ c / d). half-lt _ _ _ _ (rest_mono a b c d order same) d_pos)
+
+-- ── The digits that rounding keeps
+
+abbrev cut : ℕ → ℕ → ℕ → ℕ
+cut p n c = size (n / c) - p
+
+abbrev kept : ℕ → ℕ → ℕ → ℕ
+kept p n c = closest n (c * 2 ^ cut p n c)
+
+mod _ (p n c : ℕ) where
+  kept-le : kept p n c ≤ 2 ^ p
+  kept-le =
+      let w = n / c in
+      let short : w / 2 ^ cut p n c < 2 ^ p =
+        quotient-lt w p (cut p n c)
+          (omega only ((size-length w).0, two-pow-le-two-pow (size w) (p + cut p n c) omega)) in
+      grind_qf only (short, div-div-eq-div-mul n c (2 ^ cut p n c))
+
+  kept-ge : 0 < p → 0 < cut p n c → 2 ^ (p - 1) ≤ kept p n c
+  kept-ge p_pos some =
+      let k = cut p n c in
+      let large : 2 ^ (p - 1) * 2 ^ k ≤ n / c =
+        omega only (pow-add 2 (p - 1) k, size-reaches (n / c) (p - 1 + k) omega) in
+      grind_qf only ((le-div_iff_mul-le (two-pow-pos k)).1 large, div-div-eq-div-mul n c (2 ^ k))
+
+cut-kept_mono : (p a b c d : ℕ)
+    → 0 < p
+    → 0 < b
+    → 0 < d
+    → a * d ≤ c * b
+    → kept p a b * 2 ^ cut p a b ≤ kept p c d * 2 ^ cut p c d
+cut-kept_mono p a b c d p_pos b_pos d_pos order = elim cases [
+    | inl same ↦ rw same (mul-le-mul_right (2 ^ j)
+        (closest_mono a (b * 2 ^ j) c (d * 2 ^ j) (mul-pos b_pos (two-pow-pos j))
+          (mul-pos d_pos (two-pow-pos j)) (omega only (mul-le-mul_right (2 ^ j) order))))
+    | inr fewer ↦
+        omega only (mul-le-mul_right (2 ^ i) (kept-le p a b),
+          mul-le-mul_right (2 ^ j) (kept-ge p c d p_pos (omega only fewer)), pow-add 2 p i,
+          pow-add 2 (p - 1) j, two-pow-le-two-pow (p + i) (p - 1 + j) (omega only (fewer, p_pos)))
+  ]
+  where
+    i : ℕ
+    i = cut p a b
+    j : ℕ
+    j = cut p c d
+    cases : (cut p a b ≡ cut p c d) ⊎ (cut p a b < cut p c d)
+    cases = omega only (size_mono _ _ (quotient_mono a b c d b_pos d_pos order))
+
+-- ── The value of a rounded fraction
+
+-- The value of `round f s a c`, in units of the smallest value, if there were no largest one.
+pub steps : Format → ℕ → ℕ → ℕ
+steps f a c = kept (prec f) (a * 2 ^ low f) c * 2 ^ cut (prec f) (a * 2 ^ low f) c
+
+prec-pos : (f : Format) → 0 < prec f
+prec-pos binary32 = omega
+prec-pos binary64 = omega
+
+pub steps_mono : (f : Format) (a b c d : ℕ)
+    → 0 < b
+    → 0 < d
+    → a * d ≤ c * b
+    → steps f a b ≤ steps f c d
+unfolding steps
+steps_mono f a b c d b_pos d_pos order =
+    cut-kept_mono (prec f) _ b _ d (prec-pos f) b_pos d_pos
+      (omega only (mul-le-mul_right (2 ^ low f) order))
+
+-- The first number of units that is too large for the format.
+unfoldable pub limit : Format → ℕ
+limit f = 2 ^ (low f + suc (emax f))
+
+-- x has the sign s and the magnitude g units, where an infinity stands for all that is too large.
+abbrev pub Reads : Format → Float → Bool → ℕ → Type 0
+Reads f (nan _ _ _) s g = ⊥
+Reads f (inf t) s g = (t ≡ s) × (limit f ≤ g)
+Reads f (fin t m e) s g = (t ≡ s) × (g < limit f) × (m * up e * 2 ^ low f ≡ g * down e)
+
+minus-value : (m a l : ℕ) → m * up (minus a l) * 2 ^ l ≡ m * 2 ^ a * down (minus a l)
+minus-value m a l = grind_qf (pow-add 2 (a - l) l, pow-add 2 a (suc (l - suc a)))
+
+zeros-divide : (d n : ℕ) → n / 2 ^ count_trailing_zeros d n * 2 ^ count_trailing_zeros d n ≡ n
+zeros-divide zero n = omega
+zeros-divide (suc d) n = elim parity [
+    | inl even ↦
+        let next : count_trailing_zeros (suc d) n ≡ suc t = ap (λ r. under r t) even in
+        let power : 2 ^ suc t ≡ 2 * 2 ^ t = omega only (pow-add 2 t 1) in
+        let whole : n / 2 ^ suc t ≡ n / 2 / 2 ^ t =
+          ap (λ x. n / x) power ∙ sym (div-div-eq-div-mul n 2 (2 ^ t)) in
+        rw (next, whole, power) (omega only (even, zeros-divide d (n / 2)))
+    | inr one ↦
+        let none : count_trailing_zeros (suc d) n ≡ 0 = ap (λ r. under r t) one in rw none omega
+  ]
+  where
+    t : ℕ
+    t = count_trailing_zeros d (n / 2)
+    parity : (n % 2 ≡ 0) ⊎ (n % 2 ≡ 1)
+    parity = omega
+
+odd-reads : (f : Format) (d : ℕ) (s : Bool) (q k : ℕ)
+    → q * 2 ^ k < limit f
+    → Reads f (odd d s q k (low f)) s (q * 2 ^ k)
+odd-reads f d s zero k small = (refl, small, omega only)
+odd-reads f d s (suc q) k small =
+    let t = count_trailing_zeros d (suc q) in
+    let below = down (minus (k + t) (low f)) in
+    (refl, small,
+      omega only (minus-value (suc q / 2 ^ t) (k + t) (low f),
+        ap (λ (x : ℕ). suc q / 2 ^ t * x * below) (pow-add 2 k t),
+        ap (λ (x : ℕ). x * 2 ^ k * below) (zeros-divide d (suc q))))
+
+units-reads : (f : Format) (s : Bool) (q k : ℕ) → Reads f (units f s q k) s (q * 2 ^ k)
+unfolding limit
+units-reads f s q k = grind_qf (odd-reads f (suc (prec f)) s q k)
+
+pub round-reads : (f : Format) (s : Bool) (a c : ℕ) → Reads f (round f s a c) s (steps f a c)
+unfolding steps
+round-reads f s a c = units-reads f s _ _
+
+-- ── Rounding and order
+
+pub down-pos : (e : ℤ) → 0 < down e
+down-pos (pos k) = omega
+down-pos (negsuc k) = two-pow-pos (suc k)
+
+pub up-pos : (e : ℤ) → 0 < up e
+up-pos (pos k) = two-pow-pos k
+up-pos (negsuc k) = omega
+
+-- The fraction a / c is at most the magnitude of x.
+abbrev pub AtMost : ℕ → ℕ → Float → Type 0
+AtMost a c (nan _ _ _) = ⊥
+AtMost a c (inf _) = Unit
+AtMost a c (fin _ m e) = a * down e ≤ m * up e * c
+
+-- The magnitude of x is at most that of y, and neither is a NaN.
+abbrev pub Smaller : Float → Float → Type 0
+Smaller (nan _ _ _) y = ⊥
+Smaller (inf _) y = AtMost 1 0 y
+Smaller (fin _ m e) y = AtMost (m * up e) (down e) y
+
+-- A fraction of g units is at most one of h units.
+reads-smaller : (f : Format) (x : Float) (s t : Bool) (m : ℕ) (e : ℤ) (g h : ℕ)
+    → Reads f x s g
+    → Reads f (fin t m e) t h
+    → g ≤ h
+    → Smaller x (fin t m e)
+reads-smaller f (nan _ _ _) s t m e g h x_reads y_reads order = absurd x_reads
+reads-smaller f (inf _) s t m e g h x_reads y_reads order =
+    absurd (omega only (x_reads.1, y_reads.1, order))
+reads-smaller f (fin _ n d) s t m e g h x_reads y_reads order =
+    le_of_mul-le-mul_right {k = 2 ^ low f}
+      (omega only (ap (λ x. x * down e) x_reads.2, ap (λ x. x * down d) y_reads.2,
+        mul-le-mul_right (down d * down e) order))
+      (two-pow-pos (low f))
+
+reads-any : (f : Format) (x : Float) (s t : Bool) (g : ℕ) → Reads f x s g → Smaller x (inf t)
+reads-any f (nan _ _ _) s t g x_reads = x_reads
+reads-any f (inf _) s t g x_reads = tt
+reads-any f (fin _ _ _) s t g x_reads = tt
+
+-- If y is a value of the format, a fraction that is at most y rounds to a value that is at most y.
+pub round-smaller : (f : Format) (s : Bool) (a c : ℕ) (y : Float)
+    → 0 < c
+    → rounded f y ≡ y
+    → AtMost a c y
+    → Smaller (round f s a c) y
+round-smaller f s a c (nan _ _ _) c_pos exact order = absurd order
+round-smaller f s a c (inf t) c_pos exact order =
+    reads-any f (round f s a c) s t _ (round-reads f s a c)
+round-smaller f s a c (fin t m e) c_pos exact order =
+    reads-smaller f (round f s a c) s t m e _ _ (round-reads f s a c)
+      (subst (λ x. Reads f x t (steps f (m * up e) (down e))) exact
+        (round-reads f t (m * up e) (down e)))
+      (steps_mono f a c (m * up e) (down e) c_pos (down-pos e) order)

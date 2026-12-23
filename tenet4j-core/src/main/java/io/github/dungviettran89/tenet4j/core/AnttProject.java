@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 /** The AnTT project that Tenet4J generates: one module of obligations for each Java class, and its lemmas. */
 final class AnttProject {
     private static final List<String> LIBRARY = List.of("Lib", "Integer", "Parts", "Modulo", "Machine", "Functions",
-        "Float", "Round", "Arithmetic", "Compare", "Convert", "Double");
+        "Float", "Round", "Arithmetic", "Compare", "Convert", "Double", "Rounding", "DoubleLaws");
     private static final Set<String> FUNCTIONS = Set.of("pow", "gcd", "lcm", "unsigned_int", "unsigned_long");
     private static final Pattern PUBLIC = Pattern.compile("(?m)^(?:(?:abbrev|unfoldable|axiom) )?pub (?:axiom )?([^\\s:]+)");
 

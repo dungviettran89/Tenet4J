@@ -1,0 +1,549 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Laws of Java's double: which operations give no NaN, and how they keep bounds.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from java.Rounding use AtMost, Reads, Smaller, down-pos, round-reads, round-smaller, up-pos
+from java.Arithmetic use sum, unlike
+use java.Double
+from java.Double use IsDouble
+from java.Float use Float, binary64, down, fin, inf, is_sign_negative, nan, up
+from java.Integer use negsuc, pos, ℤ
+from java.Round use round
+from native.Bool use eqb, ltb
+use native.Nat as Nat
+from native.Nat use le_of_mul-le-mul_right, mul-le-mul_right, mul-pos
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.Logic use ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- x is at least zero, and so it is no NaN. The two zeros pass.
+abbrev pub NonNegative : Float → Type 0
+NonNegative x = Double.le (Double.of_int (pos 0)) x ≡ true
+
+unlike_comm : (s t : Bool) → unlike s t ≡ unlike t s
+unlike_comm s t = grind_qf
+
+abbrev pub NotNan : Float → Type 0
+NotNan x = Double.is_nan x ≡ false
+
+abbrev pub Finite : Float → Type 0
+Finite x = Double.is_finite x ≡ true
+
+-- ── Rounded fractions
+
+reads-not-nan : (x : Float) (s : Bool) (g : ℕ) → Reads binary64 x s g → NotNan x
+reads-not-nan (nan _ _ _) s g reads = absurd reads
+reads-not-nan (inf _) s g reads = refl
+reads-not-nan (fin _ _ _) s g reads = refl
+
+reads-sign : (x : Float) (s : Bool) (g : ℕ) → Reads binary64 x s g → is_sign_negative x ≡ s
+reads-sign (nan _ _ _) s g reads = absurd reads
+reads-sign (inf _) s g reads = reads.0
+reads-sign (fin _ _ _) s g reads = reads.0
+
+round-not-nan : (s : Bool) (a c : ℕ) → NotNan (round binary64 s a c)
+round-not-nan s a c = reads-not-nan _ s _ (round-reads binary64 s a c)
+
+round-sign : (s : Bool) (a c : ℕ) → is_sign_negative (round binary64 s a c) ≡ s
+round-sign s a c = reads-sign _ s _ (round-reads binary64 s a c)
+
+smaller-le : (x y : Float) → NonNegative y → Smaller x y → Double.le x y ≡ true
+smaller-le (nan _ _ _) y y_pos small = absurd small
+smaller-le (inf s) (nan _ _ _) y_pos small = absurd small
+smaller-le (inf s) (inf t) y_pos small = grind_qf
+smaller-le (inf s) (fin t n d) y_pos small = absurd (grind_qf (down-pos d))
+smaller-le (fin s m e) (nan _ _ _) y_pos small = absurd small
+smaller-le (fin s m e) (inf t) y_pos small = grind_qf
+smaller-le (fin s m e) (fin t n d) y_pos small = grind_qf
+
+le-smaller : (x y : Float) → NonNegative x → Double.le x y ≡ true → Smaller x y
+le-smaller (nan _ _ _) y x_pos order = absurd grind_qf
+le-smaller (inf s) (nan _ _ _) x_pos order = absurd grind_qf
+le-smaller (inf s) (inf t) x_pos order = tt
+le-smaller (inf s) (fin t n d) x_pos order = absurd grind_qf
+le-smaller (fin s m e) (nan _ _ _) x_pos order = absurd grind_qf
+le-smaller (fin s m e) (inf t) x_pos order = tt
+le-smaller (fin s m e) (fin t n d) x_pos order = grind_qf (down-pos e, down-pos d)
+
+neg-smaller-le : (x y : Float) → NonNegative y → Smaller x y → Double.le (Double.neg y) x ≡ true
+neg-smaller-le (nan _ _ _) y y_pos small = absurd small
+neg-smaller-le (inf s) (nan _ _ _) y_pos small = absurd small
+neg-smaller-le (inf s) (inf t) y_pos small = grind_qf
+neg-smaller-le (inf s) (fin t n d) y_pos small = absurd (grind_qf (down-pos d))
+neg-smaller-le (fin s m e) (nan _ _ _) y_pos small = absurd small
+neg-smaller-le (fin s m e) (inf t) y_pos small = grind_qf
+neg-smaller-le (fin s m e) (fin t n d) y_pos small = grind_qf
+
+-- ── Bounds on both sides
+
+-- -lo ≤ x ≤ hi, and so x is no NaN.
+abbrev pub Between : Float → Float → Float → Type 0
+Between lo x hi = (Double.le (Double.neg lo) x ≡ true) × (Double.le x hi ≡ true)
+
+-- The same, by the sign and the magnitude of x.
+abbrev Sides : Float → Float → Float → Type 0
+Sides lo x hi =
+    NotNan x × (is_sign_negative x ≡ false → Smaller x hi) × (is_sign_negative x ≡ true → Smaller x lo)
+
+not-nan-le : (x y : Float) → is_sign_negative x ≡ true → NotNan x → NonNegative y → Double.le x y ≡ true
+not-nan-le (nan _ _ _) y negative number y_pos = absurd grind_qf
+not-nan-le (inf s) (nan _ _ _) negative number y_pos = absurd grind_qf
+not-nan-le (inf s) (inf t) negative number y_pos = grind_qf
+not-nan-le (inf s) (fin t n d) negative number y_pos = grind_qf
+not-nan-le (fin s m e) (nan _ _ _) negative number y_pos = absurd grind_qf
+not-nan-le (fin s m e) (inf t) negative number y_pos = grind_qf
+not-nan-le (fin s m e) (fin t n d) negative number y_pos = grind_qf
+
+not-nan-ge : (x y : Float) → is_sign_negative x ≡ false → NotNan x → NonNegative y
+    → Double.le (Double.neg y) x ≡ true
+not-nan-ge (nan _ _ _) y negative number y_pos = absurd grind_qf
+not-nan-ge (inf s) (nan _ _ _) negative number y_pos = absurd grind_qf
+not-nan-ge (inf s) (inf t) negative number y_pos = grind_qf
+not-nan-ge (inf s) (fin t n d) negative number y_pos = grind_qf
+not-nan-ge (fin s m e) (nan _ _ _) negative number y_pos = absurd grind_qf
+not-nan-ge (fin s m e) (inf t) negative number y_pos = grind_qf
+not-nan-ge (fin s m e) (fin t n d) negative number y_pos = grind_qf
+
+sides-between : (lo x hi : Float) → NonNegative lo → NonNegative hi → Sides lo x hi → Between lo x hi
+sides-between lo x hi lo_pos hi_pos (number, above, below) = go (is_sign_negative x) refl
+  where
+    go : (s : Bool) → is_sign_negative x ≡ s → Between lo x hi
+    go false sign = (not-nan-ge x lo sign number lo_pos, smaller-le x hi hi_pos (above sign))
+    go true sign = (neg-smaller-le x lo lo_pos (below sign), not-nan-le x hi sign number hi_pos)
+
+between-smaller : (lo x hi : Float) → NonNegative lo → NonNegative hi → Between lo x hi
+    → is_sign_negative x ≡ false → Smaller x hi
+between-smaller lo (nan _ _ _) hi lo_pos hi_pos (low, high) sign = absurd grind_qf
+between-smaller lo (inf s) (nan _ _ _) lo_pos hi_pos (low, high) sign = absurd grind_qf
+between-smaller lo (inf s) (inf t) lo_pos hi_pos (low, high) sign = tt
+between-smaller lo (inf s) (fin t n d) lo_pos hi_pos (low, high) sign = absurd grind_qf
+between-smaller lo (fin s m e) (nan _ _ _) lo_pos hi_pos (low, high) sign = absurd grind_qf
+between-smaller lo (fin s m e) (inf t) lo_pos hi_pos (low, high) sign = tt
+between-smaller lo (fin s m e) (fin t n d) lo_pos hi_pos (low, high) sign =
+    grind_qf (down-pos e, down-pos d)
+
+pub neg-neg : (x : Float) → Double.neg (Double.neg x) ≡ x
+neg-neg (nan s q p) = grind_qf
+neg-neg (inf s) = grind_qf
+neg-neg (fin s m e) = grind_qf
+
+pub le-neg : (x y : Float) → Double.le x y ≡ true → Double.le (Double.neg y) (Double.neg x) ≡ true
+le-neg (nan _ _ _) y order = absurd grind_qf
+le-neg (inf s) (nan _ _ _) order = absurd grind_qf
+le-neg (inf s) (inf t) order = grind_qf
+le-neg (inf s) (fin t n d) order = grind_qf
+le-neg (fin s m e) (nan _ _ _) order = absurd grind_qf
+le-neg (fin s m e) (inf t) order = grind_qf
+le-neg (fin s m e) (fin t n d) order = grind_qf
+
+pub neg-between : (lo x hi : Float) → Between lo x hi → Between hi (Double.neg x) lo
+neg-between lo x hi (low, high) =
+    (le-neg x hi high,
+      subst (λ y. Double.le (Double.neg x) y ≡ true) (neg-neg lo) (le-neg (Double.neg lo) x low))
+
+round-between : (s : Bool) (a c : ℕ) (lo hi : Float)
+    → 0 < c
+    → IsDouble lo
+    → IsDouble hi
+    → NonNegative lo
+    → NonNegative hi
+    → (s ≡ false → AtMost a c hi)
+    → (s ≡ true → AtMost a c lo)
+    → Between lo (round binary64 s a c) hi
+round-between s a c lo hi c_pos lo_double hi_double lo_pos hi_pos above below =
+    sides-between lo (round binary64 s a c) hi lo_pos hi_pos
+      (round-not-nan s a c,
+        λ sign. round-smaller binary64 s a c hi c_pos hi_double.exact
+          (above (sym (round-sign s a c) ∙ sign)),
+        λ sign. round-smaller binary64 s a c lo c_pos lo_double.exact
+          (below (sym (round-sign s a c) ∙ sign)))
+
+-- ── Multiplying by 1 and by -1
+
+-- A smaller fraction is at most x as well.
+at-most-mono : (a c b d : ℕ) (x : Float) → 0 < d → a * d ≤ b * c → AtMost b d x → AtMost a c x
+at-most-mono a c b d (nan _ _ _) d_pos order bound = bound
+at-most-mono a c b d (inf _) d_pos order bound = tt
+at-most-mono a c b d (fin _ m e) d_pos order bound =
+    le_of_mul-le-mul_right {k = d}
+      (omega only (mul-le-mul_right (down e) order, mul-le-mul_right c bound)) d_pos
+
+pub of_int-one : Double.of_int (pos 1) ≡ fin false 1 (pos 0)
+of_int-one = refl
+
+mod _ where
+  unfolding Double.mul
+
+  mul-one-fin : (s : Bool) (m : ℕ) (e : ℤ)
+      → Double.mul (Double.of_int (pos 1)) (fin s m e) ≡ round binary64 s (m * up e) (down e)
+  mul-one-fin s m e =
+      let same : unlike false s ≡ s = grind_qf in
+      ap (λ x. Double.mul x (fin s m e)) of_int-one
+      ∙ ap₂ (round binary64 (unlike false s)) {x = 1 * up (pos 0) * (m * up e)} {y = m * up e}
+          {u = down (pos 0) * down e} {v = down e} omega omega
+      ∙ ap (λ t. round binary64 t (m * up e) (down e)) same
+
+  mul-one-inf : (s : Bool) → Double.mul (Double.of_int (pos 1)) (inf s) ≡ inf s
+  mul-one-inf false = refl
+  mul-one-inf true = refl
+
+  mul-minus-one : (x : Float)
+      → Double.mul (Double.of_int (negsuc 0)) x ≡ Double.mul (Double.of_int (pos 1)) (Double.neg x)
+  mul-minus-one (nan _ _ _) = refl
+  mul-minus-one (inf false) = refl
+  mul-minus-one (inf true) = refl
+  mul-minus-one (fin false m e) = refl
+  mul-minus-one (fin true m e) = refl
+
+pub mul-one-between : (lo x hi : Float)
+    → IsDouble lo
+    → IsDouble hi
+    → NonNegative lo
+    → NonNegative hi
+    → Between lo x hi
+    → Between lo (Double.mul (Double.of_int (pos 1)) x) hi
+mul-one-between lo (nan _ _ _) hi lo_double hi_double lo_pos hi_pos bounds = absurd grind_qf
+mul-one-between lo (inf s) hi lo_double hi_double lo_pos hi_pos bounds = rw (mul-one-inf s) bounds
+mul-one-between lo (fin s m e) hi lo_double hi_double lo_pos hi_pos bounds =
+    rw (mul-one-fin s m e)
+      (round-between s (m * up e) (down e) lo hi (down-pos e) lo_double hi_double lo_pos hi_pos
+        (between-smaller lo (fin s m e) hi lo_pos hi_pos bounds)
+        (λ sign. between-smaller hi (fin (not s) m e) lo hi_pos lo_pos
+          (neg-between lo (fin s m e) hi bounds) (ap not sign)))
+
+pub mul-minus-one-between : (lo x hi : Float)
+    → IsDouble lo
+    → IsDouble hi
+    → NonNegative lo
+    → NonNegative hi
+    → Between lo x hi
+    → Between hi (Double.mul (Double.of_int (negsuc 0)) x) lo
+mul-minus-one-between lo x hi lo_double hi_double lo_pos hi_pos bounds =
+    rw (mul-minus-one x)
+      (mul-one-between hi (Double.neg x) lo hi_double lo_double hi_pos lo_pos
+        (neg-between lo x hi bounds))
+
+-- ── A difference
+
+-- ±a / c - ±b / c, where only a zero has the sign -.
+mod _ (a b c : ℕ) (lo hi : Float)
+    (c_pos : 0 < c)
+    (lo_double : IsDouble lo)
+    (hi_double : IsDouble hi)
+    (lo_pos : NonNegative lo)
+    (hi_pos : NonNegative hi)
+    (above : AtMost a c hi)
+    (below : AtMost b c lo) where
+  part-between : (s : Bool) (n : ℕ)
+      → (s ≡ false → n ≤ a)
+      → (s ≡ true → n ≤ b)
+      → Between lo (round binary64 s n c) hi
+  part-between s n no_more no_less =
+      round-between s n c lo hi c_pos lo_double hi_double lo_pos hi_pos
+        (λ sign. at-most-mono n c a c hi c_pos (mul-le-mul_right c (no_more sign)) above)
+        (λ sign. at-most-mono n c b c lo c_pos (mul-le-mul_right c (no_less sign)) below)
+
+  sum-between : (s t : Bool)
+      → (s ≡ true → a ≡ 0)
+      → (t ≡ true → b ≡ 0)
+      → Between lo (sum binary64 s a (not t) b c) hi
+  sum-between false true s_zero t_zero =
+      part-between false (a + b) (λ sign. omega only (t_zero refl)) (λ sign. absurd grind_qf)
+  sum-between true false s_zero t_zero =
+      part-between true (a + b) (λ sign. absurd grind_qf) (λ sign. omega only (s_zero refl))
+  sum-between false false s_zero t_zero = go (ltb a b) refl
+    where
+      go : (q : Bool) → ltb a b ≡ q → Between lo (sum binary64 false a true b c) hi
+      go true less = rw less (part-between true (b - a) (λ sign. absurd grind_qf) (λ sign. omega))
+      go false less = rw less (part-between false (a - b) (λ sign. omega) (λ sign. absurd grind_qf))
+  sum-between true true s_zero t_zero = go (ltb a b) refl
+    where
+      go : (q : Bool) → ltb a b ≡ q → Between lo (sum binary64 true a false b c) hi
+      go true less = absurd (grind_qf (s_zero refl, t_zero refl))
+      go false less =
+          rw less (part-between (ltb b a) (a - b) (λ sign. omega) (λ sign. omega only (s_zero refl)))
+
+sign-zero : (s : Bool) (m : ℕ) (e : ℤ) → NonNegative (fin s m e) → s ≡ true → m * up e ≡ 0
+sign-zero s m e x_pos sign = grind_qf
+
+-- If 0 ≤ x ≤ hi and 0 ≤ y ≤ lo, and x and y are not both infinite, then -lo ≤ x - y ≤ hi.
+pub sub-between : (x y lo hi : Float)
+    → IsDouble lo
+    → IsDouble hi
+    → NonNegative lo
+    → NonNegative hi
+    → NonNegative x
+    → NonNegative y
+    → Double.le x hi ≡ true
+    → Double.le y lo ≡ true
+    → Finite x ⊎ Finite y
+    → Between lo (Double.sub x y) hi
+unfolding Double.sub
+sub-between (nan _ _ _) y lo hi lo_double hi_double lo_pos hi_pos x_pos y_pos above below some =
+    absurd grind_qf
+sub-between (inf s) (nan _ _ _) lo hi lo_double hi_double lo_pos hi_pos x_pos y_pos above below some =
+    absurd grind_qf
+sub-between (inf s) (inf t) lo hi lo_double hi_double lo_pos hi_pos x_pos y_pos above below some =
+    absurd grind_qf
+sub-between (inf s) (fin t n d) lo hi lo_double hi_double lo_pos hi_pos x_pos y_pos above below some =
+    let sign : is_sign_negative (inf s) ≡ false = grind_qf in
+    (not-nan-ge (inf s) lo sign refl lo_pos, above)
+sub-between (fin s m e) (nan _ _ _) lo hi lo_double hi_double lo_pos hi_pos x_pos y_pos above below some =
+    absurd grind_qf
+sub-between (fin s m e) (inf t) lo hi lo_double hi_double lo_pos hi_pos x_pos y_pos above below some =
+    let sign : is_sign_negative (inf (not t)) ≡ true = grind_qf in
+    (le-neg (inf t) lo below, not-nan-le (inf (not t)) hi sign refl hi_pos)
+sub-between (fin s m e) (fin t n d) lo hi lo_double hi_double lo_pos hi_pos x_pos y_pos above below some =
+    sum-between (m * up e * down d) (n * up d * down e) (down e * down d) lo hi
+      (mul-pos (down-pos e) (down-pos d)) lo_double hi_double lo_pos hi_pos
+      (at-most-mono (m * up e * down d) (down e * down d) (m * up e) (down e) hi (down-pos e) omega
+        (le-smaller (fin s m e) hi x_pos above))
+      (at-most-mono (n * up d * down e) (down e * down d) (n * up d) (down d) lo (down-pos d) omega
+        (le-smaller (fin t n d) lo y_pos below))
+      s t
+      (λ sign. ap (λ x. x * down d) (sign-zero s m e x_pos sign) ∙ omega)
+      (λ sign. ap (λ x. x * down e) (sign-zero t n d y_pos sign) ∙ omega)
+
+-- ── A product with a number up to 1
+
+zero-double : IsDouble (Double.of_int (pos 0))
+zero-double = record { exact = refl }
+
+neg-zero-le : (x : Float) → Double.le (Double.neg (Double.of_int (pos 0))) x ≡ true → NonNegative x
+neg-zero-le (nan _ _ _) order = absurd grind_qf
+neg-zero-le (inf s) order = grind_qf
+neg-zero-le (fin s m e) order = grind_qf
+
+zero-product : (s t : Bool) (a b : ℕ)
+    → unlike s t ≡ true
+    → (s ≡ true → a ≡ 0)
+    → (t ≡ true → b ≡ 0)
+    → a * b ≡ 0
+zero-product true t a b sign left right = ap (λ x. x * b) (left refl) ∙ omega
+zero-product false true a b sign left right = ap (λ x. a * x) (right refl) ∙ omega
+zero-product false false a b sign left right = absurd grind_qf
+
+-- If 0 ≤ x ≤ hi and 0 < p ≤ 1, then 0 ≤ x * p ≤ hi.
+pub mul-fraction : (x p hi : Float)
+    → IsDouble hi
+    → NonNegative hi
+    → NonNegative x
+    → Double.le x hi ≡ true
+    → NonNegative p
+    → Double.le p (Double.of_int (pos 1)) ≡ true
+    → Double.eq p (fin false 0 (pos 0)) ≡ false
+    → NonNegative (Double.mul x p) × (Double.le (Double.mul x p) hi ≡ true)
+unfolding Double.mul
+mul-fraction (nan _ _ _) p hi hi_double hi_pos x_pos x_hi p_pos p_one some = absurd grind_qf
+mul-fraction (inf s) (nan _ _ _) hi hi_double hi_pos x_pos x_hi p_pos p_one some = absurd grind_qf
+mul-fraction (fin s m e) (nan _ _ _) hi hi_double hi_pos x_pos x_hi p_pos p_one some = absurd grind_qf
+mul-fraction (inf s) (inf t) hi hi_double hi_pos x_pos x_hi p_pos p_one some = absurd grind_qf
+mul-fraction (fin s m e) (inf t) hi hi_double hi_pos x_pos x_hi p_pos p_one some = absurd grind_qf
+mul-fraction (inf s) (fin t n d) hi hi_double hi_pos x_pos x_hi p_pos p_one some =
+    let same : Double.mul (inf s) (fin t n d) ≡ inf s = grind_qf in rw same (x_pos, x_hi)
+mul-fraction (fin s m e) (fin t n d) hi hi_double hi_pos x_pos x_hi p_pos p_one some =
+    let low : Smaller (fin t n d) (fin false 1 (pos 0)) =
+      le-smaller (fin t n d) (fin false 1 (pos 0)) p_pos
+        (subst (λ y. Double.le (fin t n d) y ≡ true) of_int-one p_one) in
+    let small : n * up d ≤ down d = omega only low in
+    let bounds : Between (Double.of_int (pos 0))
+          (round binary64 (unlike s t) (m * up e * (n * up d)) (down e * down d)) hi =
+      round-between (unlike s t) (m * up e * (n * up d)) (down e * down d)
+        (Double.of_int (pos 0)) hi (mul-pos (down-pos e) (down-pos d)) zero-double hi_double
+        refl hi_pos
+        (λ sign. at-most-mono _ (down e * down d) (m * up e) (down e) hi (down-pos e)
+          (omega only (mul-le-mul_right (m * up e * down e) small)) (le-smaller (fin s m e) hi x_pos x_hi))
+        (λ sign. zero-at-most _ (zero-product s t _ _ sign (sign-zero s m e x_pos) (sign-zero t n d p_pos))) in
+    (neg-zero-le (round binary64 (unlike s t) (m * up e * (n * up d)) (down e * down d)) bounds.0,
+      bounds.1)
+  where
+    zero-at-most : (a : ℕ) → a ≡ 0 → AtMost a (down e * down d) (Double.of_int (pos 0))
+    zero-at-most a none = omega only none
+
+pub mul_comm : (x y : Float) → Double.mul x y ≡ Double.mul y x
+unfolding Double.mul
+mul_comm (nan _ _ _) (nan _ _ _) = refl
+mul_comm (nan _ _ _) (inf _) = refl
+mul_comm (nan _ _ _) (fin _ _ _) = refl
+mul_comm (inf _) (nan _ _ _) = refl
+mul_comm (inf s) (inf t) = ap inf (unlike_comm s t)
+mul_comm (inf s) (fin t n d) = grind_qf (unlike_comm s t)
+mul_comm (fin _ _ _) (nan _ _ _) = refl
+mul_comm (fin s m e) (inf t) = grind_qf (unlike_comm s t)
+mul_comm (fin s m e) (fin t n d) = λ i.
+    round binary64 (unlike_comm s t i) (Nat.mul_comm (m * up e) (n * up d) i) (Nat.mul_comm (down e) (down d) i)
+
+-- ── Where there is no NaN
+
+abbrev pub Zero : Float
+Zero = fin false 0 (pos 0)
+
+pub le-not-nan : (x y : Float) → Double.le x y ≡ true → NotNan x × NotNan y
+le-not-nan (nan _ _ _) y order = absurd grind_qf
+le-not-nan (inf s) (nan _ _ _) order = absurd grind_qf
+le-not-nan (fin s m e) (nan _ _ _) order = absurd grind_qf
+le-not-nan (inf s) (inf t) order = (refl, refl)
+le-not-nan (inf s) (fin t n d) order = (refl, refl)
+le-not-nan (fin s m e) (inf t) order = (refl, refl)
+le-not-nan (fin s m e) (fin t n d) order = (refl, refl)
+
+pub not-negative-not-nan : (x : Float) → NonNegative x → NotNan x
+not-negative-not-nan x x_pos = (le-not-nan (Double.of_int (pos 0)) x x_pos).1
+
+pub le_refl : (x : Float) → NotNan x → Double.le x x ≡ true
+le_refl (nan _ _ _) number = absurd grind_qf
+le_refl (inf s) number = grind_qf
+le_refl (fin s m e) number = grind_qf
+
+pub mul-not-nan : (x y : Float)
+    → Finite x
+    → Double.eq x Zero ≡ false
+    → NotNan y
+    → NotNan (Double.mul x y)
+unfolding Double.mul
+mul-not-nan (nan _ _ _) y finite some number = absurd grind_qf
+mul-not-nan (inf _) y finite some number = absurd grind_qf
+mul-not-nan (fin s m e) (nan _ _ _) finite some number = absurd grind_qf
+mul-not-nan (fin s m e) (inf t) finite some number = grind_qf
+mul-not-nan (fin s m e) (fin t n d) finite some number =
+    round-not-nan (unlike s t) (m * up e * (n * up d)) (down e * down d)
+
+pub div-not-nan : (x y : Float)
+    → NotNan x
+    → Finite y
+    → Double.eq y Zero ≡ false
+    → NotNan (Double.div x y)
+unfolding Double.div
+div-not-nan x (nan _ _ _) number finite some = absurd grind_qf
+div-not-nan x (inf _) number finite some = absurd grind_qf
+div-not-nan (nan _ _ _) (fin t n d) number finite some = absurd grind_qf
+div-not-nan (inf s) (fin t n d) number finite some = refl
+div-not-nan (fin s m e) (fin t n d) number finite some =
+    grind_qf (round-not-nan (unlike s t) (m * up e * down d) (n * up d * down e))
+
+sum-not-nan : (s t : Bool) (a b c : ℕ) → NotNan (sum binary64 s a t b c)
+sum-not-nan s t a b c =
+    grind_qf (round-not-nan s (a + b) c, round-not-nan t (b - a) c, round-not-nan (s && ltb b a) (a - b) c)
+
+pub add-not-nan : (x y : Float) → NotNan x → Finite y → NotNan (Double.add x y)
+unfolding Double.add
+add-not-nan x (nan _ _ _) number finite = absurd grind_qf
+add-not-nan x (inf _) number finite = absurd grind_qf
+add-not-nan (nan _ _ _) (fin t n d) number finite = absurd grind_qf
+add-not-nan (inf s) (fin t n d) number finite = refl
+add-not-nan (fin s m e) (fin t n d) number finite =
+    sum-not-nan s t (m * up e * down d) (n * up d * down e) (down e * down d)
+
+pub sub-not-nan : (x y : Float) → NotNan x → Finite y → NotNan (Double.sub x y)
+unfolding Double.sub
+sub-not-nan x (nan _ _ _) number finite = absurd grind_qf
+sub-not-nan x (inf _) number finite = absurd grind_qf
+sub-not-nan (nan _ _ _) (fin t n d) number finite = absurd grind_qf
+sub-not-nan (inf s) (fin t n d) number finite = refl
+sub-not-nan (fin s m e) (fin t n d) number finite =
+    sum-not-nan s (not t) (m * up e * down d) (n * up d * down e) (down e * down d)
+
+pub finite-between : (x y : Float) → NonNegative x → Double.le x y ≡ true → Finite y → Finite x
+finite-between (nan _ _ _) y x_pos order finite = absurd grind_qf
+finite-between (fin _ _ _) y x_pos order finite = refl
+finite-between (inf s) (nan _ _ _) x_pos order finite = absurd grind_qf
+finite-between (inf s) (inf t) x_pos order finite = absurd grind_qf
+finite-between (inf s) (fin t n d) x_pos order finite = absurd grind_qf
+
+pub eq-le : (x y : Float) → Double.eq x y ≡ true → Double.le x y ≡ true
+eq-le x y same = grind_qf
+
+-- Without a NaN, "not less" is "at least".
+pub not-lt-le : (x y : Float) → NotNan x → NotNan y → Double.lt x y ≡ false → Double.le y x ≡ true
+not-lt-le (nan _ _ _) y x_number y_number more = absurd grind_qf
+not-lt-le (inf s) (nan _ _ _) x_number y_number more = absurd grind_qf
+not-lt-le (fin s m e) (nan _ _ _) x_number y_number more = absurd grind_qf
+not-lt-le (inf s) (inf t) x_number y_number more = grind_qf
+not-lt-le (inf s) (fin t n d) x_number y_number more = grind_qf
+not-lt-le (fin s m e) (inf t) x_number y_number more = grind_qf
+not-lt-le (fin s m e) (fin t n d) x_number y_number more = grind_qf
+
+pub not-lt-zero : (x : Float) → NonNegative x → Double.lt x (Double.of_int (pos 0)) ≡ false
+not-lt-zero (nan _ _ _) x_pos = absurd grind_qf
+not-lt-zero (inf s) x_pos = grind_qf
+not-lt-zero (fin s m e) x_pos = grind_qf
+
+-- For x ≥ 0 and y ≥ 0 other than -0.0, x / y ≥ 0, unless it is 0 / 0 or infinity / infinity.
+-- (If y is -0.0 and x is not zero, then x / y is negative infinity.)
+pub div-not-negative : (x y : Float)
+    → NonNegative x
+    → NonNegative y
+    → is_sign_negative y ≡ false
+    → Finite x ⊎ Finite y
+    → (Double.eq x Zero ≡ false) ⊎ (Double.eq y Zero ≡ false)
+    → NonNegative (Double.div x y)
+unfolding Double.div
+div-not-negative (nan _ _ _) y x_pos y_pos sign finite some = absurd grind_qf
+div-not-negative (inf _) (nan _ _ _) x_pos y_pos sign finite some = absurd grind_qf
+div-not-negative (fin _ _ _) (nan _ _ _) x_pos y_pos sign finite some = absurd grind_qf
+div-not-negative (inf s) (inf t) x_pos y_pos sign finite some = absurd grind_qf
+div-not-negative (inf s) (fin t n d) x_pos y_pos sign finite some = grind_qf
+div-not-negative (fin s m e) (inf t) x_pos y_pos sign finite some = grind_qf
+div-not-negative (fin s m e) (fin t n d) x_pos y_pos sign finite some = go (eqb n 0) refl
+  where
+    nonzero : (n : ℕ) → eqb n 0 ≡ false → 0 < n
+    nonzero n more = grind_qf
+    go : (q : Bool) → eqb n 0 ≡ q → NonNegative (Double.div (fin s m e) (fin t n d))
+    go true none = grind_qf
+    go false more = rw more (
+      neg-zero-le (round binary64 (unlike s t) (m * up e * down d) (n * up d * down e))
+        (round-between (unlike s t) (m * up e * down d) (n * up d * down e)
+          (Double.of_int (pos 0)) (inf false)
+          (mul-pos (mul-pos (nonzero n more) (up-pos d)) (down-pos e)) zero-double
+          (record { exact = refl }) refl refl (λ sign. tt)
+          (λ negative. omega only (sign-zero s m e x_pos grind_qf,
+            ap (λ x. x * down d) (sign-zero s m e x_pos grind_qf)))).0)
+
+-- The product may be infinite, but it is no NaN.
+pub mul-not-negative : (x y : Float)
+    → NonNegative x
+    → NonNegative y
+    → Finite x
+    → Finite y
+    → NonNegative (Double.mul x y)
+unfolding Double.mul
+mul-not-negative (nan _ _ _) y x_pos y_pos x_finite y_finite = absurd grind_qf
+mul-not-negative (inf _) y x_pos y_pos x_finite y_finite = absurd grind_qf
+mul-not-negative (fin _ _ _) (nan _ _ _) x_pos y_pos x_finite y_finite = absurd grind_qf
+mul-not-negative (fin _ _ _) (inf _) x_pos y_pos x_finite y_finite = absurd grind_qf
+mul-not-negative (fin s m e) (fin t n d) x_pos y_pos x_finite y_finite =
+    neg-zero-le (round binary64 (unlike s t) (m * up e * (n * up d)) (down e * down d))
+      (round-between (unlike s t) (m * up e * (n * up d)) (down e * down d) (Double.of_int (pos 0))
+        (inf false) (mul-pos (down-pos e) (down-pos d)) zero-double (record { exact = refl }) refl refl
+        (λ sign. tt)
+        (λ sign. omega only
+          (zero-product s t _ _ sign (sign-zero s m e x_pos) (sign-zero t n d y_pos)))).0
+
+-- ── The greater of a number and zero
+
+pub max-zero-left : (x : Float) → NotNan x → NonNegative (Double.max Zero x)
+max-zero-left (nan _ _ _) number = absurd grind_qf
+max-zero-left (inf s) number = grind_qf
+max-zero-left (fin s m e) number = grind_qf
+
+pub max-zero-right : (x : Float) → NotNan x → NonNegative (Double.max x Zero)
+max-zero-right (nan _ _ _) number = absurd grind_qf
+max-zero-right (inf s) number = grind_qf
+max-zero-right (fin s m e) number = grind_qf
+
+pub max-zero-left-le : (x hi : Float)
+    → NonNegative hi
+    → Double.le x hi ≡ true
+    → Double.le (Double.max Zero x) hi ≡ true
+max-zero-left-le (nan _ _ _) hi hi_pos order = absurd grind_qf
+max-zero-left-le (inf s) hi hi_pos order = grind_qf
+max-zero-left-le (fin s m e) hi hi_pos order = grind_qf
+
+pub max-zero-right-le : (x hi : Float)
+    → NonNegative hi
+    → Double.le x hi ≡ true
+    → Double.le (Double.max x Zero) hi ≡ true
+max-zero-right-le (nan _ _ _) hi hi_pos order = absurd grind_qf
+max-zero-right-le (inf s) hi hi_pos order = grind_qf
+max-zero-right-le (fin s m e) hi hi_pos order = grind_qf
