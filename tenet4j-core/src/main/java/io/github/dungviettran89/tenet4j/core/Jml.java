@@ -47,8 +47,8 @@ final class Jml {
 
     record Index(int position, Expr array, Expr index) implements Expr { }
 
-    /** {@code Double.isNaN(x)} and its kin. */
-    record Test(int position, String method, Expr argument) implements Expr { }
+    /** One of the methods of Math and Double that a contract can call. */
+    record Call(int position, String method, List<Expr> arguments) implements Expr { }
 
     record Old(int position, Expr body) implements Expr { }
 

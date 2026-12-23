@@ -145,6 +145,8 @@ class ContractVerifierTest {
         /*@ ensures Double.isNaN(x) ==> \\result == 1; ensures x >= 0 ==> \\result == 2; */
         static int compare(double x) { return x < 0 ? 0 : x >= 0 ? 2 : 1; }
         """,
+        "/*@ requires x > Integer.MIN_VALUE; ensures \\result == Math.abs(x); */ static int f(int x) { return x < 0 ? -x : x; }",
+        "/*@ requires !Double.isNaN(Math.sqrt(x)); ensures \\result == Math.sqrt(x); */ static double f(double x) { return Math.sqrt(x); }",
         "/*@ ensures \\result == 0xFFFFFFFF; */ static int f() { return -1; }"})
     void provesTrueContracts(String members) throws Exception {
         Report report = verify(members);
@@ -157,6 +159,7 @@ class ContractVerifierTest {
         // Overflows at the largest int.
         "/*@ ensures \\result == x + 1; */ static int next(int x) { return x + 1; }",
         "/*@ ensures \\result >= 0; */ static int abs(int x) { return Math.abs(x); }",
+        "/*@ ensures \\result == Math.abs(x); */ static int abs(int x) { return Math.abs(x); }",
         // -2^31 / -1 wraps.
         "/*@ requires y != 0; ensures \\result == x / y; */ static int divide(int x, int y) { return x / y; }",
         // Can throw.

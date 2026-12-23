@@ -65,6 +65,7 @@ Without `-Dtenet4j.verify` the plugin does nothing.
 | `measured_by n;` | `n` gets smaller at each recursive call and is never negative |
 | `static invariant P;` | What holds of the static final fields of the class. Assumed |
 | `(\forall int x; R; P)`, `(\exists int x; R; P)` | Quantifiers over `int`, `long` and `\bigint` |
+| `Math.abs`, `Math.sqrt`, `Math.max`, `Math.min`, `Double.isNaN`, `Double.isFinite`, `Double.isInfinite` | As in Java, but without overflow on integers |
 | `\dl_name(x)` | A function from AnTT: `pow`, `gcd`, `lcm`, `unsigned_int`, `unsigned_long`, or one of your own |
 
 Numbers in a contract are mathematical integers, which do not overflow. Numbers in

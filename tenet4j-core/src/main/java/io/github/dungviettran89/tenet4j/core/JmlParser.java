@@ -23,7 +23,8 @@ final class JmlParser {
     private static final Set<String> CLASS_KEYWORDS = Set.of("static", "invariant");
     private static final Set<String> LOOP_KEYWORDS = Set.of("loop_invariant", "maintaining", "decreases", "decreasing");
 
-    private static final Set<String> TESTS = Set.of("Double.isNaN", "Double.isFinite", "Double.isInfinite");
+    private static final Set<String> CALLS = Set.of("Double.isNaN", "Double.isFinite", "Double.isInfinite",
+        "Math.abs", "Math.sqrt", "Math.max", "Math.min");
 
     private final String text;
     private final int end;
@@ -334,11 +335,17 @@ final class JmlParser {
         }
         if (kind.equals("word") && !token.startsWith("\\")) {
             String name = qualifiedName();
-            if (TESTS.contains(name)) {
+            if (CALLS.contains(name)) {
                 expect("(");
-                Jml.Expr argument = expression();
+                List<Jml.Expr> arguments = new ArrayList<>();
+                do {
+                    arguments.add(expression());
+                } while (accept(","));
                 expect(")");
-                return new Jml.Test(start, name, argument);
+                if (arguments.size() != (name.equals("Math.max") || name.equals("Math.min") ? 2 : 1)) {
+                    throw new ContractException(start, "Wrong number of arguments for " + name);
+                }
+                return new Jml.Call(start, name, arguments);
             }
             return new Jml.Name(start, name);
         }

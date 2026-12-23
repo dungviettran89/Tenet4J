@@ -68,7 +68,7 @@ final class SpecTranslator {
             case Jml.Unary u -> defined(u.body(), scope);
             case Jml.Old o -> defined(o.body(), old);
             case Jml.Field f -> defined(f.object(), scope);
-            case Jml.Test t -> defined(t.argument(), scope);
+            case Jml.Call c -> Formula.and(c.arguments().stream().map(a -> defined(a, scope)).toList());
             case Jml.Logic l -> Formula.and(l.arguments().stream().map(a -> defined(a, scope)).toList());
             case Jml.Index i -> {
                 Formula inside = Formula.TRUE;
@@ -102,7 +102,7 @@ final class SpecTranslator {
         return switch (expression) {
             case Jml.Int i -> new Value.Num(Formula.number(i.value()));
             case Jml.Real r -> new Value.Real(Reals.literal(r.value()));
-            case Jml.Test t -> test(t, scope);
+            case Jml.Call c -> call(c, scope);
             case Jml.Field f -> field(f.position(), value(f.object(), scope), f.name());
             case Jml.Index i -> {
                 if (value(i.array(), scope) instanceof Value.Table table) {
@@ -182,16 +182,30 @@ final class SpecTranslator {
         return value;
     }
 
-    private Value test(Jml.Test test, Scope scope) {
-        if (!(value(test.argument(), scope) instanceof Value.Real real)) {
-            throw new ContractException(test.position(), test.method() + " needs a double");
+    private Value call(Jml.Call call, Scope scope) {
+        List<Value> values = call.arguments().stream().map(a -> value(a, scope)).toList();
+        if (!values.stream().allMatch(SpecTranslator::isNumber)) {
+            throw new ContractException(call.position(), call.method() + " needs numbers");
         }
-        String predicate = switch (test.method()) {
-            case "Double.isNaN" -> "is_nan";
-            case "Double.isFinite" -> "is_finite";
-            default -> "is_infinite";
-        };
-        return new Value.Truth(new Formula.Flag("(Double." + predicate + " " + real.term() + ")", true));
+        String name = call.method().substring(call.method().indexOf('.') + 1);
+        boolean isReal = name.equals("sqrt") || values.stream().anyMatch(v -> v instanceof Value.Real);
+        if (call.method().startsWith("Double.") || isReal) {
+            String function = switch (name) {
+                case "isNaN" -> "is_nan";
+                case "isFinite" -> "is_finite";
+                case "isInfinite" -> "is_infinite";
+                default -> name;
+            };
+            StringBuilder term = new StringBuilder("(Double.").append(function);
+            values.forEach(v -> term.append(' ').append(real(v).term()));
+            term.append(')');
+            return call.method().startsWith("Double.") ? new Value.Truth(new Formula.Flag(term.toString(), true))
+                : new Value.Real(term.toString());
+        }
+        // On integers these are the mathematical functions, which do not overflow.
+        String first = ((Value.Num) values.getFirst()).term();
+        return new Value.Num(name.equals("abs") ? "(pos (magnitude " + first + "))"
+            : "(" + name + "_ℤ " + first + " " + ((Value.Num) values.getLast()).term() + ")");
     }
 
     private static Value.Real real(Value value) {
