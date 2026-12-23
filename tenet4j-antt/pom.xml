@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.dungviettran89.tenet4j</groupId>
+    <artifactId>tenet4j-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>tenet4j-antt</artifactId>
+  <name>Tenet4J AnTT</name>
+  <description>The AnTT proof checker for linux-x86_64, with a Java launcher.</description>
+  <properties>
+    <!-- Built by .github/workflows/build-antt.yml. To build offline, pass -Dantt.url=file:/path/to/the/archive. -->
+    <antt.url>https://github.com/dungviettran89/Tenet4J/releases/download/antt-3237c1496bb7/antt-linux-x86_64.tar.gz</antt.url>
+    <antt.sha256>f26ac8c1504eb952cac52f7c50f430aaab4383c0ba4d5577078a110af17794c4</antt.sha256>
+    <antt.archive>${project.build.directory}/antt/antt-linux-x86_64-${antt.sha256}.tar.gz</antt.archive>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>bundle-antt</id>
+            <phase>generate-resources</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <property name="native" location="${project.build.outputDirectory}/native"/>
+                <mkdir dir="${project.build.directory}/antt"/>
+                <mkdir dir="${native}"/>
+                <get src="${antt.url}" dest="${antt.archive}" skipexisting="true"/>
+                <checksum file="${antt.archive}" algorithm="SHA-256" property="${antt.sha256}" verifyProperty="antt.verified"/>
+                <fail message="The AnTT archive does not have the expected SHA-256 checksum. Delete ${antt.archive} and build again.">
+                  <condition><isfalse value="${antt.verified}"/></condition>
+                </fail>
+                <untar src="${antt.archive}" dest="${project.build.directory}/antt" compression="gzip"/>
+                <zip destfile="${native}/linux-x86_64.zip" basedir="${project.build.directory}/antt/antt-linux-x86_64" encoding="UTF-8"/>
+                <echo file="${native}/linux-x86_64.properties" message="sha256=${antt.sha256}"/>
+                <copy todir="${project.build.outputDirectory}/META-INF">
+                  <fileset dir="${project.build.directory}/antt/antt-linux-x86_64" includes="LICENSE,NOTICE,NOTICE-antt.md"/>
+                </copy>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <archive>
+            <manifest>
+              <mainClass>io.github.dungviettran89.tenet4j.antt.Main</mainClass>
+            </manifest>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

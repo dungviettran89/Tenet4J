@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The meaning of Java's int and long, and the functions that contracts can name.
+pub mod Integer
+pub mod Parts
+pub mod Modulo
+pub mod Machine
+pub mod Functions
+pub mod Float
+pub mod Round
+pub mod Arithmetic
+pub mod Compare
+pub mod Convert
+pub mod Double

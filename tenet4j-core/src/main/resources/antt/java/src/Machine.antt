@@ -1,0 +1,434 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Java's arithmetic on int and long (Java Language Specification, chapter 15).
+-- A value is a mathematical integer in the range of its type. An operation computes with
+-- mathematical integers and wraps its result; a bit operation works on the two's complement value.
+-- Tenet4J trusts the definitions in this file. The lemmas at its end are proved.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌, ◌<◌
+from java.Integer use
+    floor_div, leb_ℤ, modulo, negative, negative_part, negsuc, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from java.Modulo use floor_div-modulo, modulo-lt, modulo_of_congruent
+from java.Parts use integers, negative_part-negative, positive_part-negative
+from native.Bool use eqb, ltb
+from native.Nat use mod-eq_of_lt
+from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use cond
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ── The ranges
+
+pub record IsInt (a : ℤ) : Type 0 where
+  pub to_max : positive_part a ≤ 2147483647
+  pub from_min : negative_part a ≤ 2147483648
+
+pub record IsLong (a : ℤ) : Type 0 where
+  pub to_max : positive_part a ≤ 9223372036854775807
+  pub from_min : negative_part a ≤ 9223372036854775808
+
+-- ── Two's complement. `half` is the weight of the sign bit.
+
+abbrev pub signed : ℕ → ℕ → ℤ
+signed half n = cond (ltb n half) (pos n) (negative (half + half - n))
+
+unfoldable pub unsigned_int : ℤ → ℕ
+unsigned_int a = modulo a 4294967296
+
+unfoldable pub unsigned_long : ℤ → ℕ
+unsigned_long a = modulo a 18446744073709551616
+
+unfoldable pub signed_int : ℕ → ℤ
+signed_int n = signed 2147483648 n
+
+unfoldable pub signed_long : ℕ → ℤ
+signed_long n = signed 9223372036854775808 n
+
+unfoldable pub wrap_int : ℤ → ℤ
+wrap_int a = signed_int (unsigned_int a)
+
+unfoldable pub wrap_long : ℤ → ℤ
+wrap_long a = signed_long (unsigned_long a)
+
+-- ── Bit operations
+
+abbrev pub and_int : ℤ → ℤ → ℤ
+and_int a b = signed_int (bit_and (unsigned_int a) (unsigned_int b))
+
+abbrev pub and_long : ℤ → ℤ → ℤ
+and_long a b = signed_long (bit_and (unsigned_long a) (unsigned_long b))
+
+abbrev pub or_int : ℤ → ℤ → ℤ
+or_int a b = signed_int (bit_or (unsigned_int a) (unsigned_int b))
+
+abbrev pub or_long : ℤ → ℤ → ℤ
+or_long a b = signed_long (bit_or (unsigned_long a) (unsigned_long b))
+
+abbrev pub xor_int : ℤ → ℤ → ℤ
+xor_int a b = signed_int (bit_xor (unsigned_int a) (unsigned_int b))
+
+abbrev pub xor_long : ℤ → ℤ → ℤ
+xor_long a b = signed_long (bit_xor (unsigned_long a) (unsigned_long b))
+
+-- Only the lowest five or six bits of the distance count (JLS 15.19).
+
+abbrev pub shift-left_int : ℤ → ℤ → ℤ
+shift-left_int a s = wrap_int (a *ℤ pos (2 ^ modulo s 32))
+
+abbrev pub shift-left_long : ℤ → ℤ → ℤ
+shift-left_long a s = wrap_long (a *ℤ pos (2 ^ modulo s 64))
+
+abbrev pub shift-right_int : ℤ → ℤ → ℤ
+shift-right_int a s = floor_div a (2 ^ modulo s 32)
+
+abbrev pub shift-right_long : ℤ → ℤ → ℤ
+shift-right_long a s = floor_div a (2 ^ modulo s 64)
+
+abbrev pub unsigned-shift-right_int : ℤ → ℤ → ℤ
+unsigned-shift-right_int a s = signed_int (unsigned_int a / 2 ^ modulo s 32)
+
+abbrev pub unsigned-shift-right_long : ℤ → ℤ → ℤ
+unsigned-shift-right_long a s = signed_long (unsigned_long a / 2 ^ modulo s 64)
+
+-- ── Methods of the JDK
+
+abbrev pub max_ℤ : ℤ → ℤ → ℤ
+max_ℤ a b = cond (leb_ℤ a b) b a
+
+abbrev pub min_ℤ : ℤ → ℤ → ℤ
+min_ℤ a b = cond (leb_ℤ a b) a b
+
+abbrev pub signum_ℤ : ℤ → ℤ
+signum_ℤ (pos zero) = pos 0
+signum_ℤ (pos (suc n)) = pos 1
+signum_ℤ (negsuc n) = negsuc 0
+
+-- The number of zero bits below the lowest bit that is set, or `width` if none is.
+unfoldable pub trailing-zeros : ℕ → ℕ → ℕ
+trailing-zeros zero n = 0
+trailing-zeros (suc width) n = cond (eqb (n % 2) 0) (suc (trailing-zeros width (n / 2))) 0
+
+abbrev pub trailing-zeros_int : ℤ → ℤ
+trailing-zeros_int a = pos (trailing-zeros 32 (unsigned_int a))
+
+abbrev pub trailing-zeros_long : ℤ → ℤ
+trailing-zeros_long a = pos (trailing-zeros 64 (unsigned_long a))
+
+abbrev pub divide-unsigned_int : ℤ → ℤ → ℤ
+divide-unsigned_int a b = signed_int (unsigned_int a / unsigned_int b)
+
+abbrev pub divide-unsigned_long : ℤ → ℤ → ℤ
+divide-unsigned_long a b = signed_long (unsigned_long a / unsigned_long b)
+
+abbrev pub remainder-unsigned_int : ℤ → ℤ → ℤ
+remainder-unsigned_int a b = signed_int (unsigned_int a % unsigned_int b)
+
+abbrev pub remainder-unsigned_long : ℤ → ℤ → ℤ
+remainder-unsigned_long a b = signed_long (unsigned_long a % unsigned_long b)
+
+-- ── Lemmas
+
+pub unsigned-lt_int : (a : ℤ) → unsigned_int a < 4294967296
+unfolding unsigned_int
+unsigned-lt_int a = modulo-lt 4294967296 omega a
+
+pub unsigned-lt_long : (a : ℤ) → unsigned_long a < 18446744073709551616
+unfolding unsigned_long
+unsigned-lt_long a = modulo-lt 18446744073709551616 omega a
+
+pub signed-low : (half n : ℕ) → n < half → signed half n ≡ pos n
+signed-low half n h = grind_qf
+
+pub signed-high : (half n : ℕ) → half ≤ n → signed half n ≡ negative (half + half - n)
+signed-high half n h = grind_qf
+
+-- The two cases of a two's complement value, in a form that `omega` reads.
+pub signed-cases : (half n : ℕ)
+    → ((n < half) × (positive_part (signed half n) ≡ n) × (negative_part (signed half n) ≡ 0))
+      ⊎ ((half ≤ n) × (positive_part (signed half n) ≡ 0)
+        × (negative_part (signed half n) ≡ half + half - n))
+signed-cases half n =
+    let split : (half ≤ n) ⊎ (n < half) = omega in
+    elim split [
+      | inl h ↦ inr (h, ap positive_part (signed-high half n h) ∙ positive_part-negative _,
+          ap negative_part (signed-high half n h) ∙ negative_part-negative _)
+      | inr h ↦ inl (h, ap positive_part (signed-low half n h), ap negative_part (signed-low half n h))
+    ]
+
+-- A number in the range of its type is its own wrapped value.
+pub wrap_int-id : (a : ℤ) → IsInt a → wrap_int a ≡ a
+unfolding wrap_int signed_int unsigned_int
+wrap_int-id (pos n) h =
+    let small : n < 4294967296 = omega h in
+    rw (mod-eq_of_lt small) (signed-low 2147483648 n (omega h))
+wrap_int-id (negsuc n) h =
+    let small : n < 4294967296 = omega h in
+    rw (mod-eq_of_lt small)
+      (signed-high 2147483648 (4294967296 - suc n) (omega h)
+        ∙ ap negative {y = suc n} (omega h))
+
+pub IsInt-signed : (n : ℕ) → n < 4294967296 → IsInt (signed_int n)
+unfolding signed_int
+IsInt-signed n h = record {
+  to_max = omega (signed-cases 2147483648 n);
+  from_min = omega (signed-cases 2147483648 n);
+}
+
+pub IsInt-wrap : (a : ℤ) → IsInt (wrap_int a)
+unfolding wrap_int
+IsInt-wrap a = IsInt-signed (unsigned_int a) (unsigned-lt_int a)
+
+-- The two's complement value determines the number, and the other way round.
+pub unsigned-signed_int : (n : ℕ) → n < 4294967296 → unsigned_int (signed_int n) ≡ n
+unfolding signed_int unsigned_int
+unsigned-signed_int n h =
+    elim (signed-cases 2147483648 n) [
+      | inl c ↦ modulo_of_congruent 4294967296 omega (signed 2147483648 n) n 0 0 (omega c) ∙ mod-eq_of_lt h
+      | inr c ↦ modulo_of_congruent 4294967296 omega (signed 2147483648 n) n 0 1 (omega c) ∙ mod-eq_of_lt h
+    ]
+
+pub signed-unsigned_int : (a : ℤ) → IsInt a → signed_int (unsigned_int a) ≡ a
+unfolding wrap_int
+signed-unsigned_int a h = wrap_int-id a h
+
+-- A number in the range of its type is its own wrapped value.
+pub wrap_long-id : (a : ℤ) → IsLong a → wrap_long a ≡ a
+unfolding wrap_long signed_long unsigned_long
+wrap_long-id (pos n) h =
+    let small : n < 18446744073709551616 = omega h in
+    rw (mod-eq_of_lt small) (signed-low 9223372036854775808 n (omega h))
+wrap_long-id (negsuc n) h =
+    let small : n < 18446744073709551616 = omega h in
+    rw (mod-eq_of_lt small)
+      (signed-high 9223372036854775808 (18446744073709551616 - suc n) (omega h)
+        ∙ ap negative {y = suc n} (omega h))
+
+pub IsLong-signed : (n : ℕ) → n < 18446744073709551616 → IsLong (signed_long n)
+unfolding signed_long
+IsLong-signed n h = record {
+  to_max = omega (signed-cases 9223372036854775808 n);
+  from_min = omega (signed-cases 9223372036854775808 n);
+}
+
+pub IsLong-wrap : (a : ℤ) → IsLong (wrap_long a)
+unfolding wrap_long
+IsLong-wrap a = IsLong-signed (unsigned_long a) (unsigned-lt_long a)
+
+-- The two's complement value determines the number, and the other way round.
+pub unsigned-signed_long : (n : ℕ) → n < 18446744073709551616 → unsigned_long (signed_long n) ≡ n
+unfolding signed_long unsigned_long
+unsigned-signed_long n h =
+    elim (signed-cases 9223372036854775808 n) [
+      | inl c ↦ modulo_of_congruent 18446744073709551616 omega (signed 9223372036854775808 n) n 0 0 (omega c) ∙ mod-eq_of_lt h
+      | inr c ↦ modulo_of_congruent 18446744073709551616 omega (signed 9223372036854775808 n) n 0 1 (omega c) ∙ mod-eq_of_lt h
+    ]
+
+pub signed-unsigned_long : (a : ℤ) → IsLong a → signed_long (unsigned_long a) ≡ a
+unfolding wrap_long
+signed-unsigned_long a h = wrap_long-id a h
+
+-- If `a` and `b` differ by a multiple of the size of the type, and `b` fits, then `a` wraps to `b`.
+pub wrap_int_of_congruent : (a b : ℤ) (up down : ℕ)
+    → IsInt b
+    → positive_part b + negative_part a + up * 4294967296 ≡ positive_part a + negative_part b + down * 4294967296
+    → wrap_int a ≡ b
+unfolding wrap_int unsigned_int
+wrap_int_of_congruent a b up down fits congruent =
+    ap signed_int same ∙ signed-unsigned_int b fits
+  where
+    same : modulo a 4294967296 ≡ unsigned_int b
+    same =
+        modulo_of_congruent 4294967296 omega a (modulo b 4294967296) (up + positive_part (floor_div b 4294967296))
+            (down + negative_part (floor_div b 4294967296))
+            (omega (congruent, floor_div-modulo 4294967296 omega b))
+          ∙ mod-eq_of_lt (modulo-lt 4294967296 omega b)
+
+-- A number that is out of range by less than one round.
+pub wrap_int-above : (a : ℤ)
+    → 2147483648 ≤ positive_part a
+    → positive_part a < 6442450944
+    → wrap_int a ≡ a -ℤ pos 4294967296
+wrap_int-above a low high =
+    wrap_int_of_congruent a (a -ℤ pos 4294967296) 1 0
+      (record { to_max = omega integers; from_min = omega integers }) (omega integers)
+
+pub wrap_int-below : (a : ℤ)
+    → 2147483648 < negative_part a
+    → negative_part a ≤ 6442450944
+    → wrap_int a ≡ a +ℤ pos 4294967296
+wrap_int-below a low high =
+    wrap_int_of_congruent a (a +ℤ pos 4294967296) 0 1
+      (record { to_max = omega integers; from_min = omega integers }) (omega integers)
+
+-- If `a` and `b` differ by a multiple of the size of the type, and `b` fits, then `a` wraps to `b`.
+pub wrap_long_of_congruent : (a b : ℤ) (up down : ℕ)
+    → IsLong b
+    → positive_part b + negative_part a + up * 18446744073709551616 ≡ positive_part a + negative_part b + down * 18446744073709551616
+    → wrap_long a ≡ b
+unfolding wrap_long unsigned_long
+wrap_long_of_congruent a b up down fits congruent =
+    ap signed_long same ∙ signed-unsigned_long b fits
+  where
+    same : modulo a 18446744073709551616 ≡ unsigned_long b
+    same =
+        modulo_of_congruent 18446744073709551616 omega a (modulo b 18446744073709551616) (up + positive_part (floor_div b 18446744073709551616))
+            (down + negative_part (floor_div b 18446744073709551616))
+            (omega (congruent, floor_div-modulo 18446744073709551616 omega b))
+          ∙ mod-eq_of_lt (modulo-lt 18446744073709551616 omega b)
+
+-- A number that is out of range by less than one round.
+pub wrap_long-above : (a : ℤ)
+    → 9223372036854775808 ≤ positive_part a
+    → positive_part a < 27670116110564327424
+    → wrap_long a ≡ a -ℤ pos 18446744073709551616
+wrap_long-above a low high =
+    wrap_long_of_congruent a (a -ℤ pos 18446744073709551616) 1 0
+      (record { to_max = omega integers; from_min = omega integers }) (omega integers)
+
+pub wrap_long-below : (a : ℤ)
+    → 9223372036854775808 < negative_part a
+    → negative_part a ≤ 27670116110564327424
+    → wrap_long a ≡ a +ℤ pos 18446744073709551616
+wrap_long-below a low high =
+    wrap_long_of_congruent a (a +ℤ pos 18446744073709551616) 0 1
+      (record { to_max = omega integers; from_min = omega integers }) (omega integers)
+
+pub unsigned_int-pos : (n : ℕ) → n < 4294967296 → unsigned_int (pos n) ≡ n
+unfolding unsigned_int
+unsigned_int-pos n small = mod-eq_of_lt small
+
+pub signed_int-eq-zero : (n : ℕ) → n < 4294967296 → signed_int n ≡ pos 0 → n ≡ 0
+signed_int-eq-zero n small h =
+    sym (unsigned-signed_int n small) ∙ ap unsigned_int h ∙ unsigned_int-pos 0 omega
+
+pub signed_int-low : (n : ℕ) → n < 2147483648 → signed_int n ≡ pos n
+unfolding signed_int
+signed_int-low n small = signed-low 2147483648 n small
+
+pub unsigned_long-pos : (n : ℕ) → n < 18446744073709551616 → unsigned_long (pos n) ≡ n
+unfolding unsigned_long
+unsigned_long-pos n small = mod-eq_of_lt small
+
+pub signed_long-eq-zero : (n : ℕ) → n < 18446744073709551616 → signed_long n ≡ pos 0 → n ≡ 0
+signed_long-eq-zero n small h =
+    sym (unsigned-signed_long n small) ∙ ap unsigned_long h ∙ unsigned_long-pos 0 omega
+
+pub signed_long-low : (n : ℕ) → n < 9223372036854775808 → signed_long n ≡ pos n
+unfolding signed_long
+signed_long-low n small = signed-low 9223372036854775808 n small
+
+-- The same facts about `wrap`, on the two parts of a number, which is the form that `omega` reads.
+pub positive-wrap_int-id : (a : ℤ)
+    → positive_part a < 2147483648
+    → negative_part a ≤ 2147483648
+    → positive_part (wrap_int a) ≡ positive_part a
+positive-wrap_int-id a high low =
+    ap positive_part (wrap_int-id a (record { to_max = omega; from_min = omega }))
+
+pub positive-wrap_int-above : (a : ℤ)
+    → 2147483648 ≤ positive_part a
+    → positive_part a < 6442450944
+    → positive_part (wrap_int a) ≡ positive_part a - 4294967296
+positive-wrap_int-above a low high = omega (ap positive_part (wrap_int-above a low high), integers)
+
+pub positive-wrap_int-below : (a : ℤ)
+    → 2147483648 < negative_part a
+    → negative_part a ≤ 6442450944
+    → positive_part (wrap_int a) ≡ 4294967296 - negative_part a
+positive-wrap_int-below a low high = omega (ap positive_part (wrap_int-below a low high), integers)
+
+pub negative-wrap_int-id : (a : ℤ)
+    → positive_part a < 2147483648
+    → negative_part a ≤ 2147483648
+    → negative_part (wrap_int a) ≡ negative_part a
+negative-wrap_int-id a high low =
+    ap negative_part (wrap_int-id a (record { to_max = omega; from_min = omega }))
+
+pub negative-wrap_int-above : (a : ℤ)
+    → 2147483648 ≤ positive_part a
+    → positive_part a < 6442450944
+    → negative_part (wrap_int a) ≡ 4294967296 - positive_part a
+negative-wrap_int-above a low high = omega (ap negative_part (wrap_int-above a low high), integers)
+
+pub negative-wrap_int-below : (a : ℤ)
+    → 2147483648 < negative_part a
+    → negative_part a ≤ 6442450944
+    → negative_part (wrap_int a) ≡ negative_part a - 4294967296
+negative-wrap_int-below a low high = omega (ap negative_part (wrap_int-below a low high), integers)
+
+pub positive-wrap_long-id : (a : ℤ)
+    → positive_part a < 9223372036854775808
+    → negative_part a ≤ 9223372036854775808
+    → positive_part (wrap_long a) ≡ positive_part a
+positive-wrap_long-id a high low =
+    ap positive_part (wrap_long-id a (record { to_max = omega; from_min = omega }))
+
+pub positive-wrap_long-above : (a : ℤ)
+    → 9223372036854775808 ≤ positive_part a
+    → positive_part a < 27670116110564327424
+    → positive_part (wrap_long a) ≡ positive_part a - 18446744073709551616
+positive-wrap_long-above a low high = omega (ap positive_part (wrap_long-above a low high), integers)
+
+pub positive-wrap_long-below : (a : ℤ)
+    → 9223372036854775808 < negative_part a
+    → negative_part a ≤ 27670116110564327424
+    → positive_part (wrap_long a) ≡ 18446744073709551616 - negative_part a
+positive-wrap_long-below a low high = omega (ap positive_part (wrap_long-below a low high), integers)
+
+pub negative-wrap_long-id : (a : ℤ)
+    → positive_part a < 9223372036854775808
+    → negative_part a ≤ 9223372036854775808
+    → negative_part (wrap_long a) ≡ negative_part a
+negative-wrap_long-id a high low =
+    ap negative_part (wrap_long-id a (record { to_max = omega; from_min = omega }))
+
+pub negative-wrap_long-above : (a : ℤ)
+    → 9223372036854775808 ≤ positive_part a
+    → positive_part a < 27670116110564327424
+    → negative_part (wrap_long a) ≡ 18446744073709551616 - positive_part a
+negative-wrap_long-above a low high = omega (ap negative_part (wrap_long-above a low high), integers)
+
+pub negative-wrap_long-below : (a : ℤ)
+    → 9223372036854775808 < negative_part a
+    → negative_part a ≤ 27670116110564327424
+    → negative_part (wrap_long a) ≡ negative_part a - 18446744073709551616
+negative-wrap_long-below a low high = omega (ap negative_part (wrap_long-below a low high), integers)
+
+-- The unsigned value of a number, by its sign.
+pub unsigned_int-nonneg : (a : ℤ)
+    → negative_part a ≡ 0
+    → positive_part a < 4294967296
+    → unsigned_int a ≡ positive_part a
+unsigned_int-nonneg (pos n) sign small = unsigned_int-pos n small
+unsigned_int-nonneg (negsuc n) sign small = absurd omega
+
+pub unsigned_int-negative : (a : ℤ)
+    → 0 < negative_part a
+    → negative_part a ≤ 4294967296
+    → unsigned_int a ≡ 4294967296 - negative_part a
+unfolding unsigned_int
+unsigned_int-negative (pos n) sign small = absurd omega
+unsigned_int-negative (negsuc n) sign small =
+    let little : n < 4294967296 = omega in
+    omega (mod-eq_of_lt little)
+
+pub unsigned_long-nonneg : (a : ℤ)
+    → negative_part a ≡ 0
+    → positive_part a < 18446744073709551616
+    → unsigned_long a ≡ positive_part a
+unsigned_long-nonneg (pos n) sign small = unsigned_long-pos n small
+unsigned_long-nonneg (negsuc n) sign small = absurd omega
+
+pub unsigned_long-negative : (a : ℤ)
+    → 0 < negative_part a
+    → negative_part a ≤ 18446744073709551616
+    → unsigned_long a ≡ 18446744073709551616 - negative_part a
+unfolding unsigned_long
+unsigned_long-negative (pos n) sign small = absurd omega
+unsigned_long-negative (negsuc n) sign small =
+    let little : n < 18446744073709551616 = omega in
+    omega (mod-eq_of_lt little)
+
+-- What the tactics get to read Java's numbers.
+pub ruleset java_laws =
+    (integers, IsInt-wrap, IsLong-wrap, unsigned_int-nonneg, unsigned_int-negative,
+    unsigned_long-nonneg, unsigned_long-negative, positive-wrap_int-id, positive-wrap_int-above, positive-wrap_int-below, negative-wrap_int-id, negative-wrap_int-above, negative-wrap_int-below, positive-wrap_long-id, positive-wrap_long-above, positive-wrap_long-below, negative-wrap_long-id, negative-wrap_long-above, negative-wrap_long-below)

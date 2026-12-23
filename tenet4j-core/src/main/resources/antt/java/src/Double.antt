@@ -1,0 +1,81 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Java's double: IEEE 754 binary64, rounded to nearest with ties to even (JLS 4.2.3 and 15).
+-- Tenet4J trusts the definitions in this file and in the modules that it uses, which come from Rattle.
+-- Which NaN an operation gives does not show in a contract.
+
+use java.Arithmetic
+use java.Compare
+use java.Convert
+use java.Float
+from java.Float use Float, binary64, canonical_nan, fin, inf, nan
+from java.Integer use ℤ
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Path use ◌≡◌
+
+-- A value of the format: rounding does not change it.
+pub record IsDouble (x : Float) : Type 0 where
+  pub exact : Convert.rounded binary64 x ≡ x
+
+abbrev pub not-a-number : Float
+not-a-number = canonical_nan
+
+abbrev pub is_nan : Float → Bool
+is_nan x = Float.is_nan x
+
+abbrev pub is_infinite : Float → Bool
+is_infinite (nan _ _ _) = false
+is_infinite (inf _) = true
+is_infinite (fin _ _ _) = false
+
+abbrev pub is_finite : Float → Bool
+is_finite (nan _ _ _) = false
+is_finite (inf _) = false
+is_finite (fin _ _ _) = true
+
+abbrev pub lt : Float → Float → Bool
+lt x y = Compare.lt x y
+
+abbrev pub le : Float → Float → Bool
+le x y = Compare.le x y
+
+abbrev pub eq : Float → Float → Bool
+eq x y = Compare.eq x y
+
+abbrev pub of_int : ℤ → Float
+of_int a = Convert.of_int binary64 a
+
+abbrev pub neg : Float → Float
+neg x = Float.neg x
+
+abbrev pub abs : Float → Float
+abs x = Float.with_sign false x
+
+unfoldable pub add : Float → Float → Float
+add x y = Arithmetic.add binary64 x y
+
+unfoldable pub sub : Float → Float → Float
+sub x y = Arithmetic.sub binary64 x y
+
+unfoldable pub mul : Float → Float → Float
+mul x y = Arithmetic.mul binary64 x y
+
+unfoldable pub div : Float → Float → Float
+div x y = Arithmetic.div binary64 x y
+
+unfoldable pub rem : Float → Float → Float
+rem x y = Arithmetic.rem binary64 x y
+
+unfoldable pub sqrt : Float → Float
+sqrt x = Arithmetic.sqrt binary64 x
+
+-- `Math.max` and `Math.min`: a NaN wins, and -0.0 is below 0.0.
+abbrev pub max : Float → Float → Float
+max x y =
+    cond (is_nan x || is_nan y) not-a-number
+      (cond (lt x y) y (cond (lt y x) x (cond (Float.is_sign_negative x) y x)))
+
+abbrev pub min : Float → Float → Float
+min x y =
+    cond (is_nan x || is_nan y) not-a-number
+      (cond (lt x y) x (cond (lt y x) y (cond (Float.is_sign_negative x) x y)))

@@ -1,0 +1,46 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The functions that a contract can name with `\dl_`. They are about mathematical integers.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌/◌, ◌^◌
+from java.Integer use magnitude, pos, positive_part, ℤ, ◌*ℤ◌
+use java.Machine
+use native.Gcd
+from native.Nat use pow-suc, pow-zero
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- `pow k e` is k to the power e, and 1 if e is negative.
+unfoldable pub power : ℤ → ℕ → ℤ
+power k zero = pos 1
+power k (suc e) = power k e *ℤ k
+
+abbrev pub pow : ℤ → ℤ → ℤ
+pow k e = power k (positive_part e)
+
+abbrev pub gcd : ℤ → ℤ → ℤ
+gcd a b = pos (Gcd.gcd (magnitude a) (magnitude b))
+
+abbrev pub lcm : ℤ → ℤ → ℤ
+lcm a b = pos (magnitude a * magnitude b / Gcd.gcd (magnitude a) (magnitude b))
+
+-- The value of an int or a long that is read as unsigned.
+abbrev pub unsigned_int : ℤ → ℤ
+unsigned_int a = pos (Machine.unsigned_int a)
+
+abbrev pub unsigned_long : ℤ → ℤ
+unsigned_long a = pos (Machine.unsigned_long a)
+
+-- ── Lemmas
+
+pub power-zero : (k : ℤ) → power k zero ≡ pos 1
+unfolding power
+power-zero k = refl
+
+pub power-suc : (k : ℤ) (e : ℕ) → power k (suc e) ≡ power k e *ℤ k
+unfolding power
+power-suc k e = refl
+
+pub power-pos : (b e : ℕ) → power (pos b) e ≡ pos (b ^ e)
+unfolding power
+power-pos b zero = ap pos (sym (pow-zero b))
+power-pos b (suc e) = ap (◌*ℤ pos b) (power-pos b e) ∙ ap pos (sym (pow-suc b e))

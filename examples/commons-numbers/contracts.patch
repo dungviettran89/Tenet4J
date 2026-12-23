@@ -1,0 +1,3513 @@
+diff --git a/commons-numbers-core/pom.xml b/commons-numbers-core/pom.xml
+index 957df77b..e26631e0 100644
+--- a/commons-numbers-core/pom.xml
++++ b/commons-numbers-core/pom.xml
+@@ -58,6 +58,17 @@
+ 
+   <build>
+     <plugins>
++      <plugin>
++        <!-- Proves the JML contracts if -Dtenet4j.verify is given. -->
++        <groupId>io.github.dungviettran89.tenet4j</groupId>
++        <artifactId>tenet4j-maven-plugin</artifactId>
++        <version>0.1.0-SNAPSHOT</version>
++        <executions>
++          <execution>
++            <goals><goal>verify-contracts</goal></goals>
++          </execution>
++        </executions>
++      </plugin>
+       <plugin>
+         <groupId>org.apache.maven.plugins</groupId>
+         <artifactId>maven-jar-plugin</artifactId>
+diff --git a/commons-numbers-core/src/main/antt/org/apache/commons/numbers/core/ArithmeticUtils.antt b/commons-numbers-core/src/main/antt/org/apache/commons/numbers/core/ArithmeticUtils.antt
+new file mode 100644
+index 00000000..655339da
+--- /dev/null
++++ b/commons-numbers-core/src/main/antt/org/apache/commons/numbers/core/ArithmeticUtils.antt
+@@ -0,0 +1,3281 @@
++-- Licensed to the Apache Software Foundation (ASF) under one or more
++-- contributor license agreements.  See the NOTICE file distributed with
++-- this work for additional information regarding copyright ownership.
++-- The ASF licenses this file to You under the Apache License, Version 2.0
++-- (the "License"); you may not use this file except in compliance with
++-- the License.  You may obtain a copy of the License at
++--
++--      http://www.apache.org/licenses/LICENSE-2.0
++--
++-- Unless required by applicable law or agreed to in writing, software
++-- distributed under the License is distributed on an "AS IS" BASIS,
++-- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++-- See the License for the specific language governing permissions and
++-- limitations under the License.
++
++-- Lemmas for the contracts of ArithmeticUtils. Tenet4J uses the lemma that has the name of an obligation.
++
++use java.Functions
++use native.Gcd
++from Prim.Native.Nat use bit_and, bit_or, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∣◌, ◌≤◌
++from java.Integer use floor_div, magnitude, neg_ℤ, negative, negative_part, negsuc, pos, positive_part, ℤ, ◌%ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
++from java.Machine use IsInt, IsInt-wrap, IsLong, IsLong-wrap, and_int, and_long, divide-unsigned_int, java_laws, max_ℤ, min_ℤ, or_long, remainder-unsigned_int, shift-left_int, shift-left_long, shift-right_int, shift-right_long, signed_int, signed_int-low, signed_long, signed_long-eq-zero, signed_long-low, trailing-zeros, trailing-zeros_int, trailing-zeros_long, unsigned-lt_int, unsigned-lt_long, unsigned-shift-right_long, unsigned-signed_int, unsigned-signed_long, unsigned_int, unsigned_int-pos, unsigned_long, unsigned_long-pos, wrap_int, wrap_int-id, wrap_long, wrap_long-id
++from java.Modulo use modulo-add, modulo-mul, modulo-sub
++from java.Parts use eq_of_parts, integers, magnitude-parts, negative_part-mul, parts_of_eq, positive_part-mul
++from native.Bits use bit_and-div-two-pow, bit_and-le_left, bit_and-two-pow-sub-one, bit_and-zero, bit_and_self, bit_and_step, bit_or-div-two-pow, bit_or-lt-two-pow, two-pow-le-two-pow, two-pow-lt-two-pow, two-pow-pos
++from native.Gcd use gcd-dvd_left
++from native.Nat use div-add-mod', div-eq_of_eq-mul_left, div-eq_of_lt-le, div-le_self, div-mul_cancel, dvd-add, dvd-mul_left, dvd-mul_right_of_dvd, dvd-sub, dvd_antisymm, dvd_of_mod-eq-zero, dvd_of_mul-dvd-mul_right, dvd_refl, dvd_trans, le-mul_of_pos_right, le_of_dvd, mod-eq-zero_of_dvd, mod-eq_of_lt, mod-le, mod-lt, mul-add-div_right, mul-dvd-mul_right, mul-le-mul, mul-pos, mul_assoc, mul_comm, pos_of_dvd_of_pos, pow-add, pow-le-pow_left, pow-le-pow_right, pow-suc, pow-zero
++from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
++from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
++
++-- ── two
++
++-- A number that shares no digit with its predecessor is a power of two.
++two-power : (w n : ℕ) → 0 < n → n < 2 ^ w → bit_and n (n - 1) ≡ 0 → (k : ℕ) × (k < w) × (n ≡ 2 ^ k)
++two-power zero n positive small none = absurd omega
++two-power (suc w) n positive small none =
++    let parity : (n % 2 ≡ 0) ⊎ (n % 2 ≡ 1) = omega in
++    elim parity [
++      | inl even ↦
++        let rest : bit_and (n / 2) (n / 2 - 1) ≡ 0 =
++          ap (bit_and (n / 2)) {y = (n - 1) / 2} omega ∙ omega (none, bit_and_step n (n - 1)) in
++        let (k, below, same) = two-power w (n / 2) omega omega rest in
++        (suc k, omega, omega)
++      | inr odd ↦
++        let rest : bit_and (n / 2) (n / 2) ≡ 0 =
++          ap (bit_and (n / 2)) {y = (n - 1) / 2} omega ∙ omega (none, bit_and_step n (n - 1)) in
++        (0, omega, omega (rest, bit_and_self (n / 2)))
++    ]
++
++
++power-two : (k : ℤ) → pos 0 ≤ℤ k → Functions.pow (pos 2) k ≡ pos (2 ^ positive_part k)
++power-two k h = Functions.power-pos 2 (positive_part k)
++
++small : (n m : ℕ) → n < 2 ^ 64 → bit_and n m < 2 ^ 64
++small n m h = omega (h, bit_and-le_left n m)
++
++masked : (n : ℕ)
++    → 0 < n
++    → n < 9223372036854775808
++    → and_long (pos n) (wrap_long (pos n -ℤ pos 1)) ≡ signed_long (bit_and n (n - 1))
++masked n positive fits =
++    let down : wrap_long (pos n -ℤ pos 1) ≡ pos (n - 1) = omega java_laws in
++    λ i. signed_long (bit_and (unsigned_long-pos n omega i)
++      ((ap unsigned_long down ∙ unsigned_long-pos (n - 1) omega) i))
++
++pub isPowerOfTwo_long_post_1 :
++    (n_0 : ℤ)
++    → (h2 : (IsLong n_0))
++    → (h3 : ((pos 0) <ℤ n_0))
++    → (h4 : ((and_long n_0 (wrap_long (n_0 -ℤ (pos 1)))) ≡ (pos 0)))
++    → ((k_0 : ℤ) × (IsInt k_0) × (((pos 0) ≤ℤ k_0) × (k_0 <ℤ (pos 63)) × (n_0 ≡ (Functions.pow (pos 2) k_0))))
++isPowerOfTwo_long_post_1 (pos n) h2 h3 h4 =
++    let none : bit_and n (n - 1) ≡ 0 =
++      ap (bit_and n) {y = (n - 1)} refl
++      ∙ signed_long-eq-zero (bit_and n (n - 1)) (small n (n - 1) omega) (sym (masked n omega omega) ∙ h4) in
++    let (k, below, same) = two-power 63 n omega omega none in
++    (pos k, omega, (omega integers, omega integers, ap pos same ∙ sym (power-two (pos k) (omega integers))))
++isPowerOfTwo_long_post_1 (negsuc n) h2 h3 h4 = absurd (omega integers)
++
++pub isPowerOfTwo_long_post_2 :
++    (n_0 : ℤ)
++    → (h2 : (IsLong n_0))
++    → (h3 : ((k_0 : ℤ) × (IsInt k_0) × (((pos 0) ≤ℤ k_0) × (k_0 <ℤ (pos 63)) × (n_0 ≡ (Functions.pow (pos 2) k_0)))))
++    → ((pos 0) <ℤ n_0)
++isPowerOfTwo_long_post_2 n_0 h2 (k, fits, (low, high, same)) =
++    omega (integers, same ∙ power-two k low, two-pow-pos (positive_part k))
++
++pub isPowerOfTwo_long_post_3 :
++    (n_0 : ℤ)
++    → (h2 : (IsLong n_0))
++    → (h3 : ((k_0 : ℤ) × (IsInt k_0) × (((pos 0) ≤ℤ k_0) × (k_0 <ℤ (pos 63)) × (n_0 ≡ (Functions.pow (pos 2) k_0)))))
++    → ((and_long n_0 (wrap_long (n_0 -ℤ (pos 1)))) ≡ (pos 0))
++isPowerOfTwo_long_post_3 n_0 h2 (k, fits, (low, high, same)) = 
++    let e = positive_part k in
++    let small : 2 ^ e < 9223372036854775808 = two-pow-lt-two-pow e 63 (omega integers) in
++    ap (λ n. and_long n (wrap_long (n -ℤ pos 1))) (same ∙ power-two k low)
++      ∙ masked (2 ^ e) (two-pow-pos e) small
++      ∙ ap signed_long {y = 0} (bit_and-two-pow-sub-one e (2 ^ e) ∙ grind)
++      ∙ signed_long-low 0 omega
++
++-- ── lcm
++
++lcm-nat : (a b g : ℕ) → 0 < g → g ∣ a → a / g * b ≡ a * b / g
++lcm-nat a b g positive divides =
++    sym (div-eq_of_eq-mul_left positive (grind (ap (◌* b) (div-mul_cancel g divides))))
++
++lcm-decide : (a b : ℤ) → (a ≡ b) ⊎ (a ≢ b)
++lcm-decide a b =
++    let split : (positive_part a + negative_part b ≡ positive_part b + negative_part a)
++        ⊎ (positive_part a + negative_part b ≢ positive_part b + negative_part a) = omega in
++    elim split [
++      | inl same ↦ inl (eq_of_parts a b same)
++      | inr differ ↦ inr (λ same. differ (parts_of_eq a b same))
++    ]
++
++lcm-quotient : (a : ℤ) (g : ℕ) → 0 < g → magnitude (a /ℤ pos g) ≡ magnitude a / g
++lcm-quotient (pos n) g positive = omega
++lcm-quotient (negsuc n) g positive = omega integers
++
++lcm-product : (a b : ℤ) → magnitude (a *ℤ b) ≡ magnitude a * magnitude b
++lcm-product (pos m) (pos n) = omega
++lcm-product (pos m) (negsuc n) = omega integers
++lcm-product (negsuc m) (pos n) = omega integers
++lcm-product (negsuc m) (negsuc n) = omega
++
++lcm-split_int : (a b : ℤ) → ((a ≡ negsuc 2147483647) ⊎ (a ≢ negsuc 2147483647)) × ((b ≡ negsuc 2147483647) ⊎ (b ≢ negsuc 2147483647))
++lcm-split_int a b = (lcm-decide a (negsuc 2147483647), lcm-decide b (negsuc 2147483647))
++
++-- Where the called method does not throw, its contract says what it returns.
++lcm-returns_int : (a b : ℤ)
++    → a ≢ pos 0
++    → b ≢ pos 0
++    → (((a ≡ pos 0) ⊎ (a ≡ negsuc 2147483647)) × ((b ≡ pos 0) ⊎ (b ≡ negsuc 2147483647)) × ((a ≢ pos 0) ⊎ (b ≢ pos 0)) → ⊥)
++    → (((a ≢ pos 0) × (a ≢ negsuc 2147483647)) ⊎ ((b ≢ pos 0) × (b ≢ negsuc 2147483647))) ⊎ ((a ≡ pos 0) × (b ≡ pos 0))
++lcm-returns_int a b a0 b0 h =
++    let (atA, atB) : ((a ≡ negsuc 2147483647) ⊎ (a ≢ negsuc 2147483647)) × ((b ≡ negsuc 2147483647) ⊎ (b ≢ negsuc 2147483647)) = lcm-split_int a b in
++    elim atA [
++      | inr p ↦ inl (inl (a0, p))
++      | inl p ↦ elim atB [
++        | inr q ↦ inl (inr (b0, q))
++        | inl q ↦ absurd (h (inr p, inr q, inl a0))
++      ]
++    ]
++
++lcm-minimum_int : (a b : ℤ)
++    → a ≢ pos 0
++    → b ≢ pos 0
++    → ((((a ≢ pos 0) × (a ≢ negsuc 2147483647)) ⊎ ((b ≢ pos 0) × (b ≢ negsuc 2147483647))) ⊎ ((a ≡ pos 0) × (b ≡ pos 0)) → ⊥)
++    → Functions.lcm a b ≡ pos 2147483648
++unfolding Gcd.gcd
++lcm-minimum_int a b a0 b0 h =
++    let (atA, atB) : ((a ≡ negsuc 2147483647) ⊎ (a ≢ negsuc 2147483647)) × ((b ≡ negsuc 2147483647) ⊎ (b ≢ negsuc 2147483647)) = lcm-split_int a b in
++    elim atA [
++      | inr p ↦ absurd (h (inl (inl (a0, p))))
++      | inl p ↦ elim atB [
++        | inr q ↦ absurd (h (inl (inr (b0, q))))
++        | inl q ↦ λ i. Functions.lcm (p i) (q i)
++      ]
++    ]
++
++lcm-size_int : (a b g : ℤ)
++    → IsInt a
++    → g ≢ pos 0
++    → g ≡ Functions.gcd a b
++    → pos (magnitude (wrap_int (a /ℤ g) *ℤ b)) ≡ Functions.lcm a b
++lcm-size_int a b g fits nonzero same =
++    let n = Gcd.gcd (magnitude a) (magnitude b) in
++    let positive : 0 < n = omega (integers, nonzero, same) in
++    let quotient : magnitude (a /ℤ pos n) ≡ magnitude a / n = lcm-quotient a n positive in
++    let small : IsInt (a /ℤ pos n) = omega (integers, quotient, div-le_self (magnitude a) n) in
++    ap pos
++      (ap (λ g. magnitude (wrap_int (a /ℤ g) *ℤ b)) same
++        ∙ ap (λ q. magnitude (q *ℤ b)) (wrap_int-id (a /ℤ pos n) small)
++        ∙ lcm-product (a /ℤ pos n) b
++        ∙ ap (◌* magnitude b) quotient
++        ∙ lcm-nat (magnitude a) (magnitude b) n positive (gcd-dvd_left (magnitude a) (magnitude b)))
++
++lcm-split_long : (a b : ℤ) → ((a ≡ negsuc 9223372036854775807) ⊎ (a ≢ negsuc 9223372036854775807)) × ((b ≡ negsuc 9223372036854775807) ⊎ (b ≢ negsuc 9223372036854775807))
++lcm-split_long a b = (lcm-decide a (negsuc 9223372036854775807), lcm-decide b (negsuc 9223372036854775807))
++
++-- Where the called method does not throw, its contract says what it returns.
++lcm-returns_long : (a b : ℤ)
++    → a ≢ pos 0
++    → b ≢ pos 0
++    → (((a ≡ pos 0) ⊎ (a ≡ negsuc 9223372036854775807)) × ((b ≡ pos 0) ⊎ (b ≡ negsuc 9223372036854775807)) × ((a ≢ pos 0) ⊎ (b ≢ pos 0)) → ⊥)
++    → (((a ≢ pos 0) × (a ≢ negsuc 9223372036854775807)) ⊎ ((b ≢ pos 0) × (b ≢ negsuc 9223372036854775807))) ⊎ ((a ≡ pos 0) × (b ≡ pos 0))
++lcm-returns_long a b a0 b0 h =
++    let (atA, atB) : ((a ≡ negsuc 9223372036854775807) ⊎ (a ≢ negsuc 9223372036854775807)) × ((b ≡ negsuc 9223372036854775807) ⊎ (b ≢ negsuc 9223372036854775807)) = lcm-split_long a b in
++    elim atA [
++      | inr p ↦ inl (inl (a0, p))
++      | inl p ↦ elim atB [
++        | inr q ↦ inl (inr (b0, q))
++        | inl q ↦ absurd (h (inr p, inr q, inl a0))
++      ]
++    ]
++
++lcm-minimum_long : (a b : ℤ)
++    → a ≢ pos 0
++    → b ≢ pos 0
++    → ((((a ≢ pos 0) × (a ≢ negsuc 9223372036854775807)) ⊎ ((b ≢ pos 0) × (b ≢ negsuc 9223372036854775807))) ⊎ ((a ≡ pos 0) × (b ≡ pos 0)) → ⊥)
++    → Functions.lcm a b ≡ pos 9223372036854775808
++unfolding Gcd.gcd
++lcm-minimum_long a b a0 b0 h =
++    let (atA, atB) : ((a ≡ negsuc 9223372036854775807) ⊎ (a ≢ negsuc 9223372036854775807)) × ((b ≡ negsuc 9223372036854775807) ⊎ (b ≢ negsuc 9223372036854775807)) = lcm-split_long a b in
++    elim atA [
++      | inr p ↦ absurd (h (inl (inl (a0, p))))
++      | inl p ↦ elim atB [
++        | inr q ↦ absurd (h (inl (inr (b0, q))))
++        | inl q ↦ λ i. Functions.lcm (p i) (q i)
++      ]
++    ]
++
++lcm-size_long : (a b g : ℤ)
++    → IsLong a
++    → g ≢ pos 0
++    → g ≡ Functions.gcd a b
++    → pos (magnitude (wrap_long (a /ℤ g) *ℤ b)) ≡ Functions.lcm a b
++lcm-size_long a b g fits nonzero same =
++    let n = Gcd.gcd (magnitude a) (magnitude b) in
++    let positive : 0 < n = omega (integers, nonzero, same) in
++    let quotient : magnitude (a /ℤ pos n) ≡ magnitude a / n = lcm-quotient a n positive in
++    let small : IsLong (a /ℤ pos n) = omega (integers, quotient, div-le_self (magnitude a) n) in
++    ap pos
++      (ap (λ g. magnitude (wrap_long (a /ℤ g) *ℤ b)) same
++        ∙ ap (λ q. magnitude (q *ℤ b)) (wrap_long-id (a /ℤ pos n) small)
++        ∙ lcm-product (a /ℤ pos n) b
++        ∙ ap (◌* magnitude b) quotient
++        ∙ lcm-nat (magnitude a) (magnitude b) n positive (gcd-dvd_left (magnitude a) (magnitude b)))
++
++pub lcm_int_int_throw_1 :
++    (a_0 : ℤ)
++    → (h2 : (IsInt a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsInt b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)) ⊎ ((pos 2147483647) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (h8 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 2147483647))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 2147483647)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ⊥))
++    → (h9 : ((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)))
++    → ⊥
++lcm_int_int_throw_1 a_0 h2 b_0 h4 h5 h6 h7 h8 h9 =
++    let size = lcm-minimum_int a_0 b_0 h6 h7 h8 in
++    omega (integers, size)
++
++pub lcm_int_int_throw_3 :
++    (a_0 : ℤ)
++    → (h2 : (IsInt a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsInt b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)) ⊎ ((pos 2147483647) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (gcd_0 : ℤ)
++    → (h9 : (IsInt gcd_0))
++    → (h10 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 2147483647))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 2147483647)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ((gcd_0 ≡ (Functions.gcd a_0 b_0)) × (((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0))) → (gcd_0 ≡ (pos 0))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → (((pos 0) <ℤ gcd_0) × ((a_0 %ℤ gcd_0) ≡ (pos 0)) × ((b_0 %ℤ gcd_0) ≡ (pos 0)))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → ((d_0 : ℤ) → (IsInt d_0) → ((((pos 0) <ℤ d_0) × ((a_0 %ℤ d_0) ≡ (pos 0)) × ((b_0 %ℤ d_0) ≡ (pos 0))) → (d_0 ≤ℤ gcd_0)))))))
++    → (h11 : ((((a_0 ≡ (pos 0)) ⊎ (a_0 ≡ (negsuc 2147483647))) × ((b_0 ≡ (pos 0)) ⊎ (b_0 ≡ (negsuc 2147483647))) × ((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0)))) → ⊥))
++    → (h12 : (gcd_0 ≢ (pos 0)))
++    → (h13 : ((IsInt ((wrap_int (a_0 /ℤ gcd_0)) *ℤ b_0)) → ⊥))
++    → (h14 : ((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)))
++    → ⊥
++lcm_int_int_throw_3 a_0 h2 b_0 h4 h5 h6 h7 gcd_0 h9 h10 h11 h12 h13 h14 =
++    let same : gcd_0 ≡ Functions.gcd a_0 b_0 = (h10 (lcm-returns_int a_0 b_0 h6 h7 h11)).0 in
++    let size = lcm-size_int a_0 b_0 gcd_0 h2 h12 same in
++    omega (java_laws, size)
++
++pub lcm_int_int_throw_4 :
++    (a_0 : ℤ)
++    → (h2 : (IsInt a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsInt b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)) ⊎ ((pos 2147483647) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (gcd_0 : ℤ)
++    → (h9 : (IsInt gcd_0))
++    → (h10 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 2147483647))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 2147483647)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ((gcd_0 ≡ (Functions.gcd a_0 b_0)) × (((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0))) → (gcd_0 ≡ (pos 0))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → (((pos 0) <ℤ gcd_0) × ((a_0 %ℤ gcd_0) ≡ (pos 0)) × ((b_0 %ℤ gcd_0) ≡ (pos 0)))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → ((d_0 : ℤ) → (IsInt d_0) → ((((pos 0) <ℤ d_0) × ((a_0 %ℤ d_0) ≡ (pos 0)) × ((b_0 %ℤ d_0) ≡ (pos 0))) → (d_0 ≤ℤ gcd_0)))))))
++    → (h11 : ((((a_0 ≡ (pos 0)) ⊎ (a_0 ≡ (negsuc 2147483647))) × ((b_0 ≡ (pos 0)) ⊎ (b_0 ≡ (negsuc 2147483647))) × ((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0)))) → ⊥))
++    → (h12 : (gcd_0 ≢ (pos 0)))
++    → (h13 : (IsInt ((wrap_int (a_0 /ℤ gcd_0)) *ℤ b_0)))
++    → (h14 : ((wrap_int (pos (magnitude ((wrap_int (a_0 /ℤ gcd_0)) *ℤ b_0)))) ≡ (negsuc 2147483647)))
++    → (h15 : ((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)))
++    → ⊥
++lcm_int_int_throw_4 a_0 h2 b_0 h4 h5 h6 h7 gcd_0 h9 h10 h11 h12 h13 h14 h15 =
++    let same : gcd_0 ≡ Functions.gcd a_0 b_0 = (h10 (lcm-returns_int a_0 b_0 h6 h7 h11)).0 in
++    let size = lcm-size_int a_0 b_0 gcd_0 h2 h12 same in
++    omega (java_laws, size)
++
++pub lcm_int_int_post_3 :
++    (a_0 : ℤ)
++    → (h2 : (IsInt a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsInt b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)) ⊎ ((pos 2147483647) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (gcd_0 : ℤ)
++    → (h9 : (IsInt gcd_0))
++    → (h10 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 2147483647))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 2147483647)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ((gcd_0 ≡ (Functions.gcd a_0 b_0)) × (((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0))) → (gcd_0 ≡ (pos 0))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → (((pos 0) <ℤ gcd_0) × ((a_0 %ℤ gcd_0) ≡ (pos 0)) × ((b_0 %ℤ gcd_0) ≡ (pos 0)))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → ((d_0 : ℤ) → (IsInt d_0) → ((((pos 0) <ℤ d_0) × ((a_0 %ℤ d_0) ≡ (pos 0)) × ((b_0 %ℤ d_0) ≡ (pos 0))) → (d_0 ≤ℤ gcd_0)))))))
++    → (h11 : ((((a_0 ≡ (pos 0)) ⊎ (a_0 ≡ (negsuc 2147483647))) × ((b_0 ≡ (pos 0)) ⊎ (b_0 ≡ (negsuc 2147483647))) × ((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0)))) → ⊥))
++    → (h12 : (gcd_0 ≢ (pos 0)))
++    → (h13 : (IsInt ((wrap_int (a_0 /ℤ gcd_0)) *ℤ b_0)))
++    → (h14 : ((wrap_int (pos (magnitude ((wrap_int (a_0 /ℤ gcd_0)) *ℤ b_0)))) ≢ (negsuc 2147483647)))
++    → (h15 : ((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)))
++    → ((wrap_int (pos (magnitude ((wrap_int (a_0 /ℤ gcd_0)) *ℤ b_0)))) ≡ (Functions.lcm a_0 b_0))
++lcm_int_int_post_3 a_0 h2 b_0 h4 h5 h6 h7 gcd_0 h9 h10 h11 h12 h13 h14 h15 =
++    let same : gcd_0 ≡ Functions.gcd a_0 b_0 = (h10 (lcm-returns_int a_0 b_0 h6 h7 h11)).0 in
++    let size = lcm-size_int a_0 b_0 gcd_0 h2 h12 same in
++    omega (java_laws, size)
++
++pub lcm_int_int_post_4 :
++    (a_0 : ℤ)
++    → (h2 : (IsInt a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsInt b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 2147483647)) ⊎ ((pos 2147483647) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (gcd_0 : ℤ)
++    → (h9 : (IsInt gcd_0))
++    → (h10 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 2147483647))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 2147483647)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ((gcd_0 ≡ (Functions.gcd a_0 b_0)) × (((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0))) → (gcd_0 ≡ (pos 0))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → (((pos 0) <ℤ gcd_0) × ((a_0 %ℤ gcd_0) ≡ (pos 0)) × ((b_0 %ℤ gcd_0) ≡ (pos 0)))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → ((d_0 : ℤ) → (IsInt d_0) → ((((pos 0) <ℤ d_0) × ((a_0 %ℤ d_0) ≡ (pos 0)) × ((b_0 %ℤ d_0) ≡ (pos 0))) → (d_0 ≤ℤ gcd_0)))))))
++    → (h11 : ((((a_0 ≡ (pos 0)) ⊎ (a_0 ≡ (negsuc 2147483647))) × ((b_0 ≡ (pos 0)) ⊎ (b_0 ≡ (negsuc 2147483647))) × ((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0)))) → ⊥))
++    → (h12 : (gcd_0 ≢ (pos 0)))
++    → (h13 : (IsInt ((wrap_int (a_0 /ℤ gcd_0)) *ℤ b_0)))
++    → (h14 : ((wrap_int (pos (magnitude ((wrap_int (a_0 /ℤ gcd_0)) *ℤ b_0)))) ≢ (negsuc 2147483647)))
++    → (h15 : ((pos 2147483647) <ℤ (Functions.lcm a_0 b_0)))
++    → ⊥
++lcm_int_int_post_4 a_0 h2 b_0 h4 h5 h6 h7 gcd_0 h9 h10 h11 h12 h13 h14 h15 =
++    let same : gcd_0 ≡ Functions.gcd a_0 b_0 = (h10 (lcm-returns_int a_0 b_0 h6 h7 h11)).0 in
++    let size = lcm-size_int a_0 b_0 gcd_0 h2 h12 same in
++    omega (java_laws, size)
++
++pub lcm_long_long_throw_1 :
++    (a_0 : ℤ)
++    → (h2 : (IsLong a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsLong b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)) ⊎ ((pos 9223372036854775807) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (h8 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 9223372036854775807))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ⊥))
++    → (h9 : ((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)))
++    → ⊥
++lcm_long_long_throw_1 a_0 h2 b_0 h4 h5 h6 h7 h8 h9 =
++    let size = lcm-minimum_long a_0 b_0 h6 h7 h8 in
++    omega (integers, size)
++
++pub lcm_long_long_throw_3 :
++    (a_0 : ℤ)
++    → (h2 : (IsLong a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsLong b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)) ⊎ ((pos 9223372036854775807) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (gcd_0 : ℤ)
++    → (h9 : (IsLong gcd_0))
++    → (h10 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 9223372036854775807))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ((gcd_0 ≡ (Functions.gcd a_0 b_0)) × (((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0))) → (gcd_0 ≡ (pos 0))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → (((pos 0) <ℤ gcd_0) × ((a_0 %ℤ gcd_0) ≡ (pos 0)) × ((b_0 %ℤ gcd_0) ≡ (pos 0)))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → ((d_0 : ℤ) → (IsLong d_0) → ((((pos 0) <ℤ d_0) × ((a_0 %ℤ d_0) ≡ (pos 0)) × ((b_0 %ℤ d_0) ≡ (pos 0))) → (d_0 ≤ℤ gcd_0)))))))
++    → (h11 : ((((a_0 ≡ (pos 0)) ⊎ (a_0 ≡ (negsuc 9223372036854775807))) × ((b_0 ≡ (pos 0)) ⊎ (b_0 ≡ (negsuc 9223372036854775807))) × ((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0)))) → ⊥))
++    → (h12 : (gcd_0 ≢ (pos 0)))
++    → (h13 : ((IsLong ((wrap_long (a_0 /ℤ gcd_0)) *ℤ b_0)) → ⊥))
++    → (h14 : ((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)))
++    → ⊥
++lcm_long_long_throw_3 a_0 h2 b_0 h4 h5 h6 h7 gcd_0 h9 h10 h11 h12 h13 h14 =
++    let same : gcd_0 ≡ Functions.gcd a_0 b_0 = (h10 (lcm-returns_long a_0 b_0 h6 h7 h11)).0 in
++    let size = lcm-size_long a_0 b_0 gcd_0 h2 h12 same in
++    omega (java_laws, size)
++
++pub lcm_long_long_throw_4 :
++    (a_0 : ℤ)
++    → (h2 : (IsLong a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsLong b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)) ⊎ ((pos 9223372036854775807) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (gcd_0 : ℤ)
++    → (h9 : (IsLong gcd_0))
++    → (h10 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 9223372036854775807))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ((gcd_0 ≡ (Functions.gcd a_0 b_0)) × (((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0))) → (gcd_0 ≡ (pos 0))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → (((pos 0) <ℤ gcd_0) × ((a_0 %ℤ gcd_0) ≡ (pos 0)) × ((b_0 %ℤ gcd_0) ≡ (pos 0)))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → ((d_0 : ℤ) → (IsLong d_0) → ((((pos 0) <ℤ d_0) × ((a_0 %ℤ d_0) ≡ (pos 0)) × ((b_0 %ℤ d_0) ≡ (pos 0))) → (d_0 ≤ℤ gcd_0)))))))
++    → (h11 : ((((a_0 ≡ (pos 0)) ⊎ (a_0 ≡ (negsuc 9223372036854775807))) × ((b_0 ≡ (pos 0)) ⊎ (b_0 ≡ (negsuc 9223372036854775807))) × ((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0)))) → ⊥))
++    → (h12 : (gcd_0 ≢ (pos 0)))
++    → (h13 : (IsLong ((wrap_long (a_0 /ℤ gcd_0)) *ℤ b_0)))
++    → (h14 : ((wrap_long (pos (magnitude ((wrap_long (a_0 /ℤ gcd_0)) *ℤ b_0)))) ≡ (negsuc 9223372036854775807)))
++    → (h15 : ((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)))
++    → ⊥
++lcm_long_long_throw_4 a_0 h2 b_0 h4 h5 h6 h7 gcd_0 h9 h10 h11 h12 h13 h14 h15 =
++    let same : gcd_0 ≡ Functions.gcd a_0 b_0 = (h10 (lcm-returns_long a_0 b_0 h6 h7 h11)).0 in
++    let size = lcm-size_long a_0 b_0 gcd_0 h2 h12 same in
++    omega (java_laws, size)
++
++pub lcm_long_long_post_3 :
++    (a_0 : ℤ)
++    → (h2 : (IsLong a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsLong b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)) ⊎ ((pos 9223372036854775807) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (gcd_0 : ℤ)
++    → (h9 : (IsLong gcd_0))
++    → (h10 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 9223372036854775807))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ((gcd_0 ≡ (Functions.gcd a_0 b_0)) × (((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0))) → (gcd_0 ≡ (pos 0))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → (((pos 0) <ℤ gcd_0) × ((a_0 %ℤ gcd_0) ≡ (pos 0)) × ((b_0 %ℤ gcd_0) ≡ (pos 0)))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → ((d_0 : ℤ) → (IsLong d_0) → ((((pos 0) <ℤ d_0) × ((a_0 %ℤ d_0) ≡ (pos 0)) × ((b_0 %ℤ d_0) ≡ (pos 0))) → (d_0 ≤ℤ gcd_0)))))))
++    → (h11 : ((((a_0 ≡ (pos 0)) ⊎ (a_0 ≡ (negsuc 9223372036854775807))) × ((b_0 ≡ (pos 0)) ⊎ (b_0 ≡ (negsuc 9223372036854775807))) × ((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0)))) → ⊥))
++    → (h12 : (gcd_0 ≢ (pos 0)))
++    → (h13 : (IsLong ((wrap_long (a_0 /ℤ gcd_0)) *ℤ b_0)))
++    → (h14 : ((wrap_long (pos (magnitude ((wrap_long (a_0 /ℤ gcd_0)) *ℤ b_0)))) ≢ (negsuc 9223372036854775807)))
++    → (h15 : ((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)))
++    → ((wrap_long (pos (magnitude ((wrap_long (a_0 /ℤ gcd_0)) *ℤ b_0)))) ≡ (Functions.lcm a_0 b_0))
++lcm_long_long_post_3 a_0 h2 b_0 h4 h5 h6 h7 gcd_0 h9 h10 h11 h12 h13 h14 h15 =
++    let same : gcd_0 ≡ Functions.gcd a_0 b_0 = (h10 (lcm-returns_long a_0 b_0 h6 h7 h11)).0 in
++    let size = lcm-size_long a_0 b_0 gcd_0 h2 h12 same in
++    omega (java_laws, size)
++
++pub lcm_long_long_post_4 :
++    (a_0 : ℤ)
++    → (h2 : (IsLong a_0))
++    → (b_0 : ℤ)
++    → (h4 : (IsLong b_0))
++    → (h5 : (((Functions.lcm a_0 b_0) ≤ℤ (pos 9223372036854775807)) ⊎ ((pos 9223372036854775807) <ℤ (Functions.lcm a_0 b_0))))
++    → (h6 : (a_0 ≢ (pos 0)))
++    → (h7 : (b_0 ≢ (pos 0)))
++    → (gcd_0 : ℤ)
++    → (h9 : (IsLong gcd_0))
++    → (h10 : (((((a_0 ≢ (pos 0)) × (a_0 ≢ (negsuc 9223372036854775807))) ⊎ ((b_0 ≢ (pos 0)) × (b_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0)))) → ((gcd_0 ≡ (Functions.gcd a_0 b_0)) × (((a_0 ≡ (pos 0)) × (b_0 ≡ (pos 0))) → (gcd_0 ≡ (pos 0))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → (((pos 0) <ℤ gcd_0) × ((a_0 %ℤ gcd_0) ≡ (pos 0)) × ((b_0 %ℤ gcd_0) ≡ (pos 0)))) × (((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0))) → ((d_0 : ℤ) → (IsLong d_0) → ((((pos 0) <ℤ d_0) × ((a_0 %ℤ d_0) ≡ (pos 0)) × ((b_0 %ℤ d_0) ≡ (pos 0))) → (d_0 ≤ℤ gcd_0)))))))
++    → (h11 : ((((a_0 ≡ (pos 0)) ⊎ (a_0 ≡ (negsuc 9223372036854775807))) × ((b_0 ≡ (pos 0)) ⊎ (b_0 ≡ (negsuc 9223372036854775807))) × ((a_0 ≢ (pos 0)) ⊎ (b_0 ≢ (pos 0)))) → ⊥))
++    → (h12 : (gcd_0 ≢ (pos 0)))
++    → (h13 : (IsLong ((wrap_long (a_0 /ℤ gcd_0)) *ℤ b_0)))
++    → (h14 : ((wrap_long (pos (magnitude ((wrap_long (a_0 /ℤ gcd_0)) *ℤ b_0)))) ≢ (negsuc 9223372036854775807)))
++    → (h15 : ((pos 9223372036854775807) <ℤ (Functions.lcm a_0 b_0)))
++    → ⊥
++lcm_long_long_post_4 a_0 h2 b_0 h4 h5 h6 h7 gcd_0 h9 h10 h11 h12 h13 h14 h15 =
++    let same : gcd_0 ≡ Functions.gcd a_0 b_0 = (h10 (lcm-returns_long a_0 b_0 h6 h7 h11)).0 in
++    let size = lcm-size_long a_0 b_0 gcd_0 h2 h12 same in
++    omega (java_laws, size)
++
++-- ── unsigned
++
++-- divideUnsigned and remainderUnsigned (Hacker's Delight, 9.3).
++
++
++-- ── The unsigned value of a result
++
++unsigned-wrap : (a : ℤ) → unsigned_long (wrap_long a) ≡ unsigned_long a
++unfolding wrap_long
++unsigned-wrap a = unsigned-signed_long (unsigned_long a) (unsigned-lt_long a)
++
++unsigned-add : (a b : ℤ)
++    → unsigned_long (a +ℤ b) ≡ (unsigned_long a + unsigned_long b) % 18446744073709551616
++unfolding unsigned_long
++unsigned-add a b = modulo-add 18446744073709551616 omega a b
++
++unsigned-sub : (a b : ℤ)
++    → unsigned_long (a -ℤ b)
++      ≡ (unsigned_long a + (18446744073709551616 - unsigned_long b)) % 18446744073709551616
++unfolding unsigned_long
++unsigned-sub a b = modulo-sub 18446744073709551616 omega a b
++
++unsigned-mul : (a b : ℤ)
++    → unsigned_long (a *ℤ b) ≡ unsigned_long a * unsigned_long b % 18446744073709551616
++unfolding unsigned_long
++unsigned-mul a b = modulo-mul 18446744073709551616 omega a b
++
++-- The sign of a long shows in its unsigned value.
++unsigned-parts : (a : ℤ) → IsLong a
++    → ((negative_part a ≡ 0) × (unsigned_long a ≡ positive_part a))
++      ⊎ ((0 < negative_part a) × (positive_part a ≡ 0)
++        × (unsigned_long a + negative_part a ≡ 18446744073709551616))
++unfolding unsigned_long
++unsigned-parts (pos n) h = inl (refl, mod-eq_of_lt (omega h))
++unsigned-parts (negsuc n) h = inr (omega, refl, omega (h, mod-eq_of_lt {n = n} {m = 18446744073709551616} (omega h)))
++
++unsigned-not : (a : ℤ) → unsigned_long (negsuc 0 -ℤ a) ≡ 18446744073709551615 - unsigned_long a
++unsigned-not a =
++    let ones : unsigned_long (negsuc 0) ≡ 18446744073709551615 = unsigned-ones in
++    omega (unsigned-sub (negsuc 0) a, ones, unsigned-lt_long a)
++  where
++    unsigned-ones : unsigned_long (negsuc 0) ≡ 18446744073709551615
++    unsigned-ones = unfold unsigned_long in refl
++
++-- ── Shifts by 63 give the sign bit
++
++unsigned-top-digit : (n : ℕ) → n < 18446744073709551616
++    → unsigned_long (signed_long (n / 9223372036854775808)) ≡ n / 9223372036854775808
++unsigned-top-digit n h = unsigned-signed_long _ omega
++
++-- The mask of the sign keeps the other operand, or clears it.
++unsigned-mask : (n : ℕ) (a : ℤ) → n < 18446744073709551616 → IsLong a
++    → ((unsigned_long a < 9223372036854775808)
++        × (bit_and n (unsigned_long (floor_div a 9223372036854775808)) ≡ 0))
++      ⊎ ((9223372036854775808 ≤ unsigned_long a)
++        × (bit_and n (unsigned_long (floor_div a 9223372036854775808)) ≡ n))
++unsigned-mask n (pos m) small h =
++    inl (omega (h, unsigned_long-pos m (omega h)),
++      ap (λ k. bit_and n (unsigned_long (pos k))) {y = 0} (omega h)
++        ∙ ap (bit_and n) (unsigned_long-pos 0 omega) ∙ bit_and-zero n)
++unsigned-mask n (negsuc m) small h =
++    inr (omega (h, unsigned-parts (negsuc m) h),
++      ap (λ k. bit_and n (unsigned_long (negsuc k))) {y = 0} (omega h)
++        ∙ ap (bit_and n) {y = 18446744073709551615} (unfold unsigned_long in refl)
++        ∙ bit_and-two-pow-sub-one 64 n ∙ mod-eq_of_lt small)
++
++-- ── A divisor below 2^63: the estimate is at most one too small
++
++-- D / 2 / n * 2
++unsigned-estimate : (a : ℤ) (n : ℕ)
++    → unsigned_long (shift-left_long (wrap_long (unsigned-shift-right_long a (pos 1) /ℤ pos n)) (pos 1))
++      ≡ unsigned_long a / 2 / n * 2
++unsigned-estimate a n =
++    let small : unsigned_long a / 2 / n < 9223372036854775808 =
++      omega (unsigned-lt_long a, div-le_self (unsigned_long a / 2) n) in
++    unsigned-wrap _
++    ∙ ap (λ q. unsigned_long (q *ℤ pos 2))
++        (ap (λ h. wrap_long (h /ℤ pos n)) (signed_long-low (unsigned_long a / 2) (omega (unsigned-lt_long a)))
++          ∙ wrap_long-id (pos (unsigned_long a / 2 / n)) (record { to_max = omega; from_min = omega }))
++    ∙ unsigned_long-pos (unsigned_long a / 2 / n * 2) omega
++
++unsigned-estimate-bounds : (d n : ℕ) → 0 < n
++    → (d / 2 / n * 2 * n ≤ d) × (d < d / 2 / n * 2 * n + 2 * n)
++unsigned-estimate-bounds d n positive =
++    (omega (div-add-mod' (d / 2) n), omega (div-add-mod' (d / 2) n, mod-lt (d / 2) positive))
++
++-- The rest that the estimate leaves
++unsigned-rest : (a q : ℤ) (n e : ℕ)
++    → n < 18446744073709551616
++    → unsigned_long q ≡ e
++    → e * n ≤ unsigned_long a
++    → unsigned_long (wrap_long (a -ℤ wrap_long (q *ℤ pos n))) ≡ unsigned_long a - e * n
++unsigned-rest a q n e small same below =
++    let product : unsigned_long (wrap_long (q *ℤ pos n)) ≡ e * n =
++      unsigned-wrap _ ∙ unsigned-mul q (pos n)
++      ∙ ap (◌% 18446744073709551616) (λ i. same i * unsigned_long-pos n small i)
++      ∙ mod-eq_of_lt (omega (unsigned-lt_long a)) in
++    omega (unsigned-wrap (a -ℤ wrap_long (q *ℤ pos n)), unsigned-sub a (wrap_long (q *ℤ pos n)),
++      product, unsigned-lt_long a)
++
++-- ~(r - n) is negative exactly if n ≤ r
++unsigned-test : (r : ℤ) (n : ℕ)
++    → n < 9223372036854775808
++    → unsigned_long r < 2 * n
++    → ((unsigned_long r < n) × (unsigned_long (negsuc 0 -ℤ wrap_long (r -ℤ pos n)) < 9223372036854775808))
++      ⊎ ((n ≤ unsigned_long r) × (9223372036854775808 ≤ unsigned_long (negsuc 0 -ℤ wrap_long (r -ℤ pos n))))
++unsigned-test r n small below =
++    omega (unsigned-not (wrap_long (r -ℤ pos n)), unsigned-wrap (r -ℤ pos n), unsigned-sub r (pos n),
++      unsigned_long-pos n omega)
++
++unsigned-not-fits : (a : ℤ) → IsLong a → IsLong (negsuc 0 -ℤ a)
++unsigned-not-fits a h = record { to_max = omega (integers, h); from_min = omega (integers, h) }
++
++unsigned-correct-rest : (r : ℤ) (n : ℕ)
++    → n < 9223372036854775808
++    → unsigned_long r < 2 * n
++    → ((unsigned_long r < n) × (unsigned_long (wrap_long (r -ℤ and_long (pos n)
++          (shift-right_long (negsuc 0 -ℤ wrap_long (r -ℤ pos n)) (pos 63)))) ≡ unsigned_long r))
++      ⊎ ((n ≤ unsigned_long r) × (unsigned_long (wrap_long (r -ℤ and_long (pos n)
++          (shift-right_long (negsuc 0 -ℤ wrap_long (r -ℤ pos n)) (pos 63)))) ≡ unsigned_long r - n))
++unsigned-correct-rest r n small below =
++    let test : ℤ = negsuc 0 -ℤ wrap_long (r -ℤ pos n) in
++    let sign : ℕ = unsigned_long (floor_div test 9223372036854775808) in
++    let same : unsigned_long (and_long (pos n) (floor_div test 9223372036854775808)) ≡ bit_and n sign =
++      unsigned-signed_long _
++          (omega (bit_and-le_left (unsigned_long (pos n)) sign, unsigned-lt_long (pos n)))
++        ∙ ap (λ m. bit_and m sign) (unsigned_long-pos n omega) in
++    omega (same, unsigned-mask n test omega (unsigned-not-fits _ (IsLong-wrap (r -ℤ pos n))),
++      unsigned-test r n small below, unsigned-lt_long r,
++      unsigned-wrap (r -ℤ and_long (pos n) (floor_div test 9223372036854775808)),
++      unsigned-sub r (and_long (pos n) (floor_div test 9223372036854775808)))
++
++unsigned-or-top : (x y : ℕ) → x < 18446744073709551616 → y < 18446744073709551616
++    → ((x < 9223372036854775808) × (y < 9223372036854775808)
++        × (bit_or x y / 9223372036854775808 ≡ 0))
++      ⊎ ((9223372036854775808 ≤ x ⊎ 9223372036854775808 ≤ y)
++        × (bit_or x y / 9223372036854775808 ≡ 1))
++unsigned-or-top x y h k =
++    let cases : ((x / 9223372036854775808 ≡ 0) ⊎ (x / 9223372036854775808 ≡ 1)) = omega in
++    let cases' : ((y / 9223372036854775808 ≡ 0) ⊎ (y / 9223372036854775808 ≡ 1)) = omega in
++    elim cases [
++      | inl p ↦ elim cases' [
++        | inl q ↦ inl (omega, omega, bit_or-div-two-pow 63 x y ∙ (λ i. bit_or (p i) (q i)))
++        | inr q ↦ inr (inr omega, bit_or-div-two-pow 63 x y ∙ (λ i. bit_or (p i) (q i))) ]
++      | inr p ↦ elim cases' [
++        | inl q ↦ inr (inl omega, bit_or-div-two-pow 63 x y ∙ (λ i. bit_or (p i) (q i)))
++        | inr q ↦ inr (inl omega, bit_or-div-two-pow 63 x y ∙ (λ i. bit_or (p i) (q i))) ]
++    ]
++
++unsigned-correct-quotient : (r : ℤ) (n : ℕ)
++    → n < 9223372036854775808
++    → unsigned_long r < 2 * n
++    → ((unsigned_long r < n) × (unsigned_long (unsigned-shift-right_long
++          (or_long r (negsuc 0 -ℤ wrap_long (r -ℤ pos n))) (pos 63)) ≡ 0))
++      ⊎ ((n ≤ unsigned_long r) × (unsigned_long (unsigned-shift-right_long
++          (or_long r (negsuc 0 -ℤ wrap_long (r -ℤ pos n))) (pos 63)) ≡ 1))
++unsigned-correct-quotient r n small below =
++    let x : ℕ = unsigned_long r in
++    let y : ℕ = unsigned_long (negsuc 0 -ℤ wrap_long (r -ℤ pos n)) in
++    let same : unsigned_long (unsigned-shift-right_long
++          (or_long r (negsuc 0 -ℤ wrap_long (r -ℤ pos n))) (pos 63)) ≡ bit_or x y / 9223372036854775808 =
++      unsigned-top-digit _ (unsigned-lt_long _)
++      ∙ ap (◌/ 9223372036854775808)
++        (unsigned-signed_long _ (bit_or-lt-two-pow 64 x y (unsigned-lt_long _) (unsigned-lt_long _))) in
++    omega (same, unsigned-or-top x y (unsigned-lt_long _) (unsigned-lt_long _),
++      unsigned-test r n small below)
++
++unsigned-divide : (d n q r : ℕ) → r < n → q * n + r ≡ d → (d / n ≡ q) × (d % n ≡ r)
++unsigned-divide d n q r small same =
++    let quotient : d / n ≡ q = div-eq_of_lt-le n (omega same) (omega same) in
++    (quotient, omega (div-add-mod' d n, ap (◌* n) quotient))
++
++unsigned-remainder-low : (a q : ℤ) (n : ℕ)
++    → 0 < n → n < 9223372036854775808
++    → unsigned_long q ≡ unsigned_long a / 2 / n * 2
++    → (r : ℤ) → r ≡ wrap_long (a -ℤ wrap_long (q *ℤ pos n))
++    → unsigned_long (wrap_long (r -ℤ and_long (pos n)
++          (shift-right_long (negsuc 0 -ℤ wrap_long (r -ℤ pos n)) (pos 63)))) ≡ unsigned_long a % n
++unsigned-remainder-low a q n positive small estimate r is-rest =
++    let d : ℕ = unsigned_long a in
++    let e : ℕ = d / 2 / n * 2 in
++    let (low, high) = unsigned-estimate-bounds d n positive in
++    let rest : unsigned_long r ≡ d - e * n =
++      ap unsigned_long is-rest ∙ unsigned-rest a q n e omega estimate low in
++    elim (unsigned-correct-rest r n small omega) [
++      | inl c ↦ c.1 ∙ sym (unsigned-divide d n e (unsigned_long r) c.0 omega).1
++      | inr c ↦ c.1 ∙ sym (unsigned-divide d n (e + 1) (unsigned_long r - n) omega omega).1
++    ]
++
++unsigned-quotient-low : (a q : ℤ) (n : ℕ)
++    → 0 < n → n < 9223372036854775808
++    → unsigned_long q ≡ unsigned_long a / 2 / n * 2
++    → (r : ℤ) → r ≡ wrap_long (a -ℤ wrap_long (q *ℤ pos n))
++    → unsigned_long (wrap_long (q +ℤ unsigned-shift-right_long
++          (or_long r (negsuc 0 -ℤ wrap_long (r -ℤ pos n))) (pos 63))) ≡ unsigned_long a / n
++unsigned-quotient-low a q n positive small estimate r is-rest =
++    let d : ℕ = unsigned_long a in
++    let e : ℕ = d / 2 / n * 2 in
++    let (low, high) = unsigned-estimate-bounds d n positive in
++    let rest : unsigned_long r ≡ d - e * n =
++      ap unsigned_long is-rest ∙ unsigned-rest a q n e omega estimate low in
++    let step : ℤ = unsigned-shift-right_long (or_long r (negsuc 0 -ℤ wrap_long (r -ℤ pos n))) (pos 63) in
++    let sum : unsigned_long (wrap_long (q +ℤ step)) ≡ (e + unsigned_long step) % 18446744073709551616 =
++      unsigned-wrap _ ∙ unsigned-add q step
++      ∙ ap (λ k. (k + unsigned_long step) % 18446744073709551616) estimate in
++    let fits : d / n < 18446744073709551616 = omega (div-le_self d n, unsigned-lt_long a) in
++    elim (unsigned-correct-quotient r n small omega) [
++      | inl c ↦ let same : d / n ≡ e = (unsigned-divide d n e (unsigned_long r) c.0 omega).0 in
++          omega (sum, c.1, same, fits)
++      | inr c ↦
++          let same : d / n ≡ e + 1 = (unsigned-divide d n (e + 1) (unsigned_long r - n) omega omega).0 in
++          omega (sum, c.1, same, fits)
++    ]
++
++-- ── A divisor of 2^63 or more: the quotient is 0 or 1
++
++unsigned-and-top : (x y : ℕ) → x < 18446744073709551616 → y < 18446744073709551616
++    → ((9223372036854775808 ≤ x) × (9223372036854775808 ≤ y)
++        × (bit_and x y / 9223372036854775808 ≡ 1))
++      ⊎ ((x < 9223372036854775808 ⊎ y < 9223372036854775808)
++        × (bit_and x y / 9223372036854775808 ≡ 0))
++unsigned-and-top x y h k =
++    let cases : ((x / 9223372036854775808 ≡ 0) ⊎ (x / 9223372036854775808 ≡ 1)) = omega in
++    let cases' : ((y / 9223372036854775808 ≡ 0) ⊎ (y / 9223372036854775808 ≡ 1)) = omega in
++    elim cases [
++      | inl p ↦ elim cases' [
++        | inl q ↦ inr (inl omega, bit_and-div-two-pow 63 x y ∙ (λ i. bit_and (p i) (q i)))
++        | inr q ↦ inr (inl omega, bit_and-div-two-pow 63 x y ∙ (λ i. bit_and (p i) (q i))) ]
++      | inr p ↦ elim cases' [
++        | inl q ↦ inr (inr omega, bit_and-div-two-pow 63 x y ∙ (λ i. bit_and (p i) (q i)))
++        | inr q ↦ inl (omega, omega, bit_and-div-two-pow 63 x y ∙ (λ i. bit_and (p i) (q i))) ]
++    ]
++
++unsigned-quotient-high : (a b : ℤ)
++    → 9223372036854775808 ≤ unsigned_long b
++    → unsigned_long (unsigned-shift-right_long (and_long a (negsuc 0 -ℤ wrap_long (a -ℤ b))) (pos 63))
++      ≡ unsigned_long a / unsigned_long b
++unsigned-quotient-high a b high =
++    let d : ℕ = unsigned_long a in
++    let n : ℕ = unsigned_long b in
++    let y : ℕ = unsigned_long (negsuc 0 -ℤ wrap_long (a -ℤ b)) in
++    let same : unsigned_long (unsigned-shift-right_long (and_long a (negsuc 0 -ℤ wrap_long (a -ℤ b))) (pos 63))
++          ≡ bit_and d y / 9223372036854775808 =
++      unsigned-top-digit _ (unsigned-lt_long _)
++      ∙ ap (◌/ 9223372036854775808)
++        (unsigned-signed_long _ (omega (bit_and-le_left d y, unsigned-lt_long a))) in
++    let test : y ≡ 18446744073709551615 - (d + (18446744073709551616 - n)) % 18446744073709551616 =
++      omega (unsigned-not (wrap_long (a -ℤ b)), unsigned-wrap (a -ℤ b), unsigned-sub a b) in
++    let split : (d < n) ⊎ (n ≤ d) = omega in
++    elim split [
++      | inl h ↦ same
++          ∙ omega (unsigned-and-top d y (unsigned-lt_long _) (unsigned-lt_long _), test, unsigned-lt_long b)
++          ∙ sym (unsigned-divide d n 0 d h omega).0
++      | inr h ↦ same
++          ∙ omega (unsigned-and-top d y (unsigned-lt_long _) (unsigned-lt_long _), test, unsigned-lt_long a)
++          ∙ sym (unsigned-divide d n 1 (d - n) (omega (unsigned-lt_long a)) omega).0
++    ]
++
++unsigned-remainder-same : (a b : ℤ) → unsigned_long a < unsigned_long b
++    → unsigned_long a ≡ unsigned_long a % unsigned_long b
++unsigned-remainder-same a b h = sym (mod-eq_of_lt h)
++
++unsigned-remainder-once : (a b : ℤ)
++    → 9223372036854775808 ≤ unsigned_long b → unsigned_long b ≤ unsigned_long a
++    → unsigned_long (wrap_long (a -ℤ b)) ≡ unsigned_long a % unsigned_long b
++unsigned-remainder-once a b high h =
++    omega (unsigned-wrap (a -ℤ b), unsigned-sub a b, unsigned-lt_long a)
++    ∙ sym (unsigned-divide (unsigned_long a) (unsigned_long b) 1 (unsigned_long a - unsigned_long b)
++        (omega (unsigned-lt_long a)) omega).1
++
++unsigned-negative : (b : ℤ) → IsLong b → b <ℤ pos 0 → 9223372036854775808 ≤ unsigned_long b
++unsigned-negative b h below = omega (integers, unsigned-parts b h)
++
++-- ── The contracts
++
++pub remainderUnsigned_int_int_post_1 :
++    (dividend_0 : ℤ)
++    → (h2 : (IsInt dividend_0))
++    → (divisor_0 : ℤ)
++    → (h4 : (IsInt divisor_0))
++    → (h5 : ((divisor_0 ≢ (pos 0)) ⊎ (divisor_0 ≡ (pos 0))))
++    → (h6 : (divisor_0 ≢ (pos 0)))
++    → (h7 : (divisor_0 ≢ (pos 0)))
++    → ((Functions.unsigned_int (remainder-unsigned_int dividend_0 divisor_0)) ≡ ((Functions.unsigned_int dividend_0) %ℤ (Functions.unsigned_int divisor_0)))
++remainderUnsigned_int_int_post_1 dividend_0 h2 divisor_0 h4 h5 h6 h7 =
++    ap pos (unsigned-signed_int _
++      (omega (mod-le (unsigned_int dividend_0) (unsigned_int divisor_0), unsigned-lt_int dividend_0)))
++
++pub remainderUnsigned_long_long_post_1 :
++    (dividend_0 : ℤ)
++    → (h2 : (IsLong dividend_0))
++    → (divisor_0 : ℤ)
++    → (h4 : (IsLong divisor_0))
++    → (h5 : ((divisor_0 ≢ (pos 0)) ⊎ (divisor_0 ≡ (pos 0))))
++    → (h6 : (divisor_0 <ℤ (pos 0)))
++    → (choice_0 : ℤ)
++    → (h8 : (IsLong choice_0))
++    → (h9 : (((((pos 0) ≤ℤ dividend_0) ⊎ (dividend_0 <ℤ divisor_0)) × (choice_0 ≡ dividend_0)) ⊎ ((dividend_0 <ℤ (pos 0)) × (divisor_0 ≤ℤ dividend_0) × (choice_0 ≡ (wrap_long (dividend_0 -ℤ divisor_0))))))
++    → (h10 : (divisor_0 ≢ (pos 0)))
++    → ((Functions.unsigned_long choice_0) ≡ ((Functions.unsigned_long dividend_0) %ℤ (Functions.unsigned_long divisor_0)))
++remainderUnsigned_long_long_post_1 dividend_0 h2 divisor_0 h4 h5 h6 choice_0 h8 h9 h10 =
++    elim h9 [
++      | inl c ↦ ap Functions.unsigned_long c.1
++          ∙ ap pos (unsigned-remainder-same dividend_0 divisor_0
++              (omega (integers, c.0, h6, unsigned-parts dividend_0 h2, unsigned-parts divisor_0 h4)))
++      | inr c ↦ ap Functions.unsigned_long c.2
++          ∙ ap pos (unsigned-remainder-once dividend_0 divisor_0 (unsigned-negative divisor_0 h4 h6)
++              (omega (integers, c.0, c.1, h6, unsigned-parts dividend_0 h2, unsigned-parts divisor_0 h4)))
++    ]
++
++pub remainderUnsigned_long_long_post_3 :
++    (dividend_0 : ℤ)
++    → (h2 : (IsLong dividend_0))
++    → (divisor_0 : ℤ)
++    → (h4 : (IsLong divisor_0))
++    → (h5 : ((divisor_0 ≢ (pos 0)) ⊎ (divisor_0 ≡ (pos 0))))
++    → (h6 : ((pos 0) ≤ℤ divisor_0))
++    → (h7 : (divisor_0 ≢ (pos 0)))
++    → (h8 : (divisor_0 ≢ (pos 0)))
++    → ((Functions.unsigned_long (wrap_long ((wrap_long (dividend_0 -ℤ (wrap_long ((shift-left_long (wrap_long ((unsigned-shift-right_long dividend_0 (pos 1)) /ℤ divisor_0)) (pos 1)) *ℤ divisor_0)))) -ℤ (and_long divisor_0 (shift-right_long (negsuc 0 -ℤ (wrap_long ((wrap_long (dividend_0 -ℤ (wrap_long ((shift-left_long (wrap_long ((unsigned-shift-right_long dividend_0 (pos 1)) /ℤ divisor_0)) (pos 1)) *ℤ divisor_0)))) -ℤ divisor_0))) (pos 63)))))) ≡ ((Functions.unsigned_long dividend_0) %ℤ (Functions.unsigned_long divisor_0)))
++remainderUnsigned_long_long_post_3 dividend_0 h2 (pos n) h4 h5 h6 h7 h8 =
++    ap pos (unsigned-remainder-low dividend_0 _ n (omega (integers, h7)) (omega h4)
++        (unsigned-estimate dividend_0 n) _ refl
++      ∙ ap (unsigned_long dividend_0 %◌) (sym (unsigned_long-pos n (omega h4))))
++remainderUnsigned_long_long_post_3 dividend_0 h2 (negsuc n) h4 h5 h6 h7 h8 = absurd (omega integers)
++
++pub divideUnsigned_int_int_post_1 :
++    (dividend_0 : ℤ)
++    → (h2 : (IsInt dividend_0))
++    → (divisor_0 : ℤ)
++    → (h4 : (IsInt divisor_0))
++    → (h5 : ((divisor_0 ≢ (pos 0)) ⊎ (divisor_0 ≡ (pos 0))))
++    → (h6 : (divisor_0 ≢ (pos 0)))
++    → (h7 : (divisor_0 ≢ (pos 0)))
++    → ((Functions.unsigned_int (divide-unsigned_int dividend_0 divisor_0)) ≡ ((Functions.unsigned_int dividend_0) /ℤ (Functions.unsigned_int divisor_0)))
++divideUnsigned_int_int_post_1 dividend_0 h2 divisor_0 h4 h5 h6 h7 =
++    ap pos (unsigned-signed_int _
++      (omega (div-le_self (unsigned_int dividend_0) (unsigned_int divisor_0), unsigned-lt_int dividend_0)))
++
++pub divideUnsigned_long_long_post_1 :
++    (dividend_0 : ℤ)
++    → (h2 : (IsLong dividend_0))
++    → (divisor_0 : ℤ)
++    → (h4 : (IsLong divisor_0))
++    → (h5 : ((divisor_0 ≢ (pos 0)) ⊎ (divisor_0 ≡ (pos 0))))
++    → (h6 : (divisor_0 <ℤ (pos 0)))
++    → (h7 : (divisor_0 ≢ (pos 0)))
++    → ((Functions.unsigned_long (unsigned-shift-right_long (and_long dividend_0 (negsuc 0 -ℤ (wrap_long (dividend_0 -ℤ divisor_0)))) (pos 63))) ≡ ((Functions.unsigned_long dividend_0) /ℤ (Functions.unsigned_long divisor_0)))
++divideUnsigned_long_long_post_1 dividend_0 h2 divisor_0 h4 h5 h6 h7 =
++    ap pos (unsigned-quotient-high dividend_0 divisor_0 (unsigned-negative divisor_0 h4 h6))
++
++pub divideUnsigned_long_long_post_3 :
++    (dividend_0 : ℤ)
++    → (h2 : (IsLong dividend_0))
++    → (divisor_0 : ℤ)
++    → (h4 : (IsLong divisor_0))
++    → (h5 : ((divisor_0 ≢ (pos 0)) ⊎ (divisor_0 ≡ (pos 0))))
++    → (h6 : ((pos 0) ≤ℤ divisor_0))
++    → (h7 : (divisor_0 ≢ (pos 0)))
++    → (h8 : (divisor_0 ≢ (pos 0)))
++    → ((Functions.unsigned_long (wrap_long ((shift-left_long (wrap_long ((unsigned-shift-right_long dividend_0 (pos 1)) /ℤ divisor_0)) (pos 1)) +ℤ (unsigned-shift-right_long (or_long (wrap_long (dividend_0 -ℤ (wrap_long ((shift-left_long (wrap_long ((unsigned-shift-right_long dividend_0 (pos 1)) /ℤ divisor_0)) (pos 1)) *ℤ divisor_0)))) (negsuc 0 -ℤ (wrap_long ((wrap_long (dividend_0 -ℤ (wrap_long ((shift-left_long (wrap_long ((unsigned-shift-right_long dividend_0 (pos 1)) /ℤ divisor_0)) (pos 1)) *ℤ divisor_0)))) -ℤ divisor_0)))) (pos 63))))) ≡ ((Functions.unsigned_long dividend_0) /ℤ (Functions.unsigned_long divisor_0)))
++divideUnsigned_long_long_post_3 dividend_0 h2 (pos n) h4 h5 h6 h7 h8 =
++    ap pos (unsigned-quotient-low dividend_0 _ n (omega (integers, h7)) (omega h4)
++        (unsigned-estimate dividend_0 n) _ refl
++      ∙ ap (unsigned_long dividend_0 /◌) (sym (unsigned_long-pos n (omega h4))))
++divideUnsigned_long_long_post_3 dividend_0 h2 (negsuc n) h4 h5 h6 h7 h8 = absurd (omega integers)
++
++-- ── pow
++
++-- ── The machine's test for an odd number, and its halving
++
++pow-and_one : (e : ℤ) → IsInt e → pos 0 ≤ℤ e → and_int e (pos 1) ≡ pos (positive_part e % 2)
++pow-and_one (pos n) fits low =
++    (λ i. signed_int (bit_and (unsigned_int-pos n omega i) (unsigned_int-pos 1 omega i)))
++      ∙ ap signed_int (bit_and-two-pow-sub-one 1 n)
++      ∙ signed_int-low (n % 2) omega
++pow-and_one (negsuc n) fits low = absurd (omega integers)
++
++pow-half : (e : ℤ) → pos 0 ≤ℤ e → shift-right_int e (pos 1) ≡ pos (positive_part e / 2)
++pow-half (pos n) low = refl
++pow-half (negsuc n) low = absurd (omega integers)
++
++-- ── Products of integers
++
++pow-mul_assoc : (a b c : ℤ) → a *ℤ b *ℤ c ≡ a *ℤ (b *ℤ c)
++pow-mul_assoc a b c = eq_of_parts _ _ (omega (positive_part-mul, negative_part-mul,
++    ap (◌* positive_part c) (positive_part-mul a b), ap (◌* negative_part c) (positive_part-mul a b),
++    ap (◌* positive_part c) (negative_part-mul a b), ap (◌* negative_part c) (negative_part-mul a b),
++    ap (positive_part a *◌) (positive_part-mul b c), ap (negative_part a *◌) (positive_part-mul b c),
++    ap (positive_part a *◌) (negative_part-mul b c), ap (negative_part a *◌) (negative_part-mul b c)))
++
++pow-mul_comm : (a b : ℤ) → a *ℤ b ≡ b *ℤ a
++pow-mul_comm a b = omega integers
++
++pow-mul-one : (a : ℤ) → a *ℤ pos 1 ≡ a
++pow-mul-one a = omega integers
++
++pow-one-mul : (a : ℤ) → pos 1 *ℤ a ≡ a
++pow-one-mul a = omega integers
++
++-- ── Powers
++
++pow-square : (a : ℤ) (n : ℕ) → Functions.power (a *ℤ a) n ≡ Functions.power a (2 * n)
++pow-square a zero = Functions.power-zero (a *ℤ a) ∙ sym (Functions.power-zero a)
++pow-square a (suc n) =
++    Functions.power-suc (a *ℤ a) n
++      ∙ ap (◌*ℤ (a *ℤ a)) (pow-square a n)
++      ∙ sym (pow-mul_assoc (Functions.power a (2 * n)) a a)
++      ∙ ap (◌*ℤ a) (sym (Functions.power-suc a (2 * n)))
++      ∙ sym (Functions.power-suc a (suc (2 * n)))
++      ∙ ap (Functions.power a) omega
++
++pow-even : (a : ℤ) (n : ℕ) → n % 2 ≡ 0 → Functions.power (a *ℤ a) (n / 2) ≡ Functions.power a n
++pow-even a n even = pow-square a (n / 2) ∙ ap (Functions.power a) omega
++
++pow-odd : (a : ℤ) (n : ℕ)
++    → n % 2 ≡ 1
++    → a *ℤ Functions.power (a *ℤ a) (n / 2) ≡ Functions.power a n
++pow-odd a n odd =
++    pow-mul_comm a _
++      ∙ ap (◌*ℤ a) (pow-square a (n / 2))
++      ∙ sym (Functions.power-suc a (2 * (n / 2)))
++      ∙ ap (Functions.power a) omega
++
++pow-magnitude-mul : (a b : ℤ) → magnitude (a *ℤ b) ≡ magnitude a * magnitude b
++pow-magnitude-mul (pos m) (pos n) = refl
++pow-magnitude-mul (pos m) (negsuc n) = omega integers
++pow-magnitude-mul (negsuc m) (pos n) = omega integers
++pow-magnitude-mul (negsuc m) (negsuc n) = refl
++
++pow-magnitude : (a : ℤ) (n : ℕ) → magnitude (Functions.power a n) ≡ magnitude a ^ n
++pow-magnitude a zero = ap magnitude (Functions.power-zero a) ∙ omega
++pow-magnitude a (suc n) =
++    ap magnitude (Functions.power-suc a n) ∙ pow-magnitude-mul _ a ∙ ap (◌* magnitude a) (pow-magnitude a n)
++      ∙ sym (pow-suc (magnitude a) n)
++
++pow-magnitude-pos : (a : ℤ) → a ≢ pos 0 → 0 < magnitude a
++pow-magnitude-pos a nonzero = omega integers
++
++pow-square-negative : (a : ℤ) → negative_part (a *ℤ a) ≡ 0
++pow-square-negative (pos n) = refl
++pow-square-negative (negsuc n) = refl
++
++-- A power of a square is a positive number.
++pow-square-pos : (a : ℤ) (n : ℕ)
++    → a ≢ pos 0
++    → (0 < positive_part (Functions.power (a *ℤ a) n)) × (negative_part (Functions.power (a *ℤ a) n) ≡ 0)
++pow-square-pos a zero nonzero = rw (Functions.power-zero (a *ℤ a)) (omega, refl)
++pow-square-pos a (suc n) nonzero =
++    let (above, none) = pow-square-pos a n nonzero in
++    let square : 0 < positive_part (a *ℤ a) = omega (integers, pow-magnitude-mul a a,
++      mul-pos (pow-magnitude-pos a nonzero) (pow-magnitude-pos a nonzero), pow-square-negative a) in
++    rw (Functions.power-suc (a *ℤ a) n)
++      (omega (positive_part-mul (Functions.power (a *ℤ a) n) (a *ℤ a), mul-pos above square),
++        negative_part-mul (Functions.power (a *ℤ a) n) (a *ℤ a)
++          ∙ ap₂ (λ u v. positive_part (Functions.power (a *ℤ a) n) * u + v * positive_part (a *ℤ a))
++            (pow-square-negative a) none
++          ∙ omega)
++
++-- ── The powers of 0, 1 and -1
++
++pow-of_zero : (n : ℕ) → n ≢ 0 → Functions.power (pos 0) n ≡ pos 0
++pow-of_zero zero positive = absurd omega
++pow-of_zero (suc n) positive = Functions.power-suc (pos 0) n ∙ omega integers
++
++pow-of_one : (n : ℕ) → Functions.power (pos 1) n ≡ pos 1
++pow-of_one zero = Functions.power-zero (pos 1)
++pow-of_one (suc n) = Functions.power-suc (pos 1) n ∙ pow-mul-one _ ∙ pow-of_one n
++
++pow-of_minus_one_even : (n : ℕ) → n % 2 ≡ 0 → Functions.power (negsuc 0) n ≡ pos 1
++pow-of_minus_one_even n even = sym (pow-even (negsuc 0) n even) ∙ pow-of_one (n / 2)
++
++pow-of_minus_one_odd : (n : ℕ) → n % 2 ≡ 1 → Functions.power (negsuc 0) n ≡ negsuc 0
++pow-of_minus_one_odd n odd =
++    sym (pow-odd (negsuc 0) n odd) ∙ ap (negsuc 0 *ℤ◌) (pow-of_one (n / 2))
++
++-- ── The loop: `r` times a power of `a` stays the same
++
++pow-is_odd : (e : ℤ) → IsInt e → pos 0 ≤ℤ e → and_int e (pos 1) ≢ pos 0 → positive_part e % 2 ≡ 1
++pow-is_odd e fits low odd =
++    let nonzero : positive_part e % 2 ≢ 0 = λ none. odd (pow-and_one e fits low ∙ ap pos none) in
++    omega
++
++pow-is_even : (e : ℤ) → IsInt e → pos 0 ≤ℤ e → and_int e (pos 1) ≡ pos 0 → positive_part e % 2 ≡ 0
++pow-is_even e fits low even = ap positive_part (sym (pow-and_one e fits low) ∙ even)
++
++pow-step-odd : (r a e : ℤ)
++    → IsInt e
++    → pos 0 ≤ℤ e
++    → and_int e (pos 1) ≢ pos 0
++    → r *ℤ a *ℤ Functions.pow (a *ℤ a) (shift-right_int e (pos 1)) ≡ r *ℤ Functions.pow a e
++pow-step-odd r a e fits low odd =
++    ap (λ h. r *ℤ a *ℤ Functions.pow (a *ℤ a) h) (pow-half e low)
++      ∙ pow-mul_assoc r a _
++      ∙ ap (r *ℤ◌) (pow-odd a (positive_part e) (pow-is_odd e fits low odd))
++
++pow-step-even : (r a e : ℤ)
++    → IsInt e
++    → pos 0 ≤ℤ e
++    → and_int e (pos 1) ≡ pos 0
++    → r *ℤ Functions.pow (a *ℤ a) (shift-right_int e (pos 1)) ≡ r *ℤ Functions.pow a e
++pow-step-even r a e fits low even =
++    ap (λ h. r *ℤ Functions.pow (a *ℤ a) h) (pow-half e low)
++      ∙ ap (r *ℤ◌) (pow-even a (positive_part e) (pow-is_even e fits low even))
++
++pow-last : (r a h : ℤ) → h ≡ pos 0 → r ≡ r *ℤ Functions.pow a h
++pow-last r a h none =
++    sym (ap (λ h. r *ℤ Functions.pow a h) none ∙ ap (r *ℤ◌) (Functions.power-zero a) ∙ pow-mul-one r)
++
++pow-half-pos : (e : ℤ)
++    → pos 0 ≤ℤ e
++    → shift-right_int e (pos 1) ≢ pos 0
++    → 0 < positive_part (shift-right_int e (pos 1))
++pow-half-pos (pos n) low nonzero = omega integers
++pow-half-pos (negsuc n) low nonzero = absurd (omega integers)
++
++-- ── Overflow: what is out of range stays out of range. `top` is the largest number of the type.
++
++abbrev pow-Fits : ℕ → ℤ → Type 0
++pow-Fits top a = (positive_part a ≤ top) × (negative_part a ≤ suc top)
++
++pow-factor-fits : (top : ℕ) (x s : ℤ)
++    → 0 < positive_part s
++    → negative_part s ≡ 0
++    → pow-Fits top (x *ℤ s)
++    → pow-Fits top x
++pow-factor-fits top x s above none (high, low) =
++    (omega (high, positive_part-mul x s, le-mul_of_pos_right (positive_part x) above),
++      omega (low, negative_part-mul x s, le-mul_of_pos_right (negative_part x) above))
++
++pow-nonzero-mul : (a b : ℤ) → a ≢ pos 0 → b ≢ pos 0 → a *ℤ b ≢ pos 0
++pow-nonzero-mul a b left right none =
++    omega (mul-pos (pow-magnitude-pos a left) (pow-magnitude-pos b right), pow-magnitude-mul a b,
++      ap magnitude none)
++
++-- The product is out of range before the last factor is in.
++pow-odd-fits : (top : ℕ) (r a h p : ℤ)
++    → a ≢ pos 0
++    → r *ℤ a *ℤ Functions.pow (a *ℤ a) h ≡ p
++    → pow-Fits top p
++    → pow-Fits top (r *ℤ a)
++pow-odd-fits top r a h p nonzero same fits =
++    let (above, none) = pow-square-pos a (positive_part h) nonzero in
++    pow-factor-fits top (r *ℤ a) (Functions.pow (a *ℤ a) h) above none
++      (subst (pow-Fits top) (sym same) fits)
++
++-- The square is no larger than the result, and it is not the magnitude of the smallest number.
++pow-square-fits : (top : ℕ) (t a h p : ℤ)
++    → ((m : ℕ) → m * m ≢ suc top)
++    → t ≢ pos 0
++    → a ≢ pos 0
++    → 0 < positive_part h
++    → t *ℤ Functions.pow (a *ℤ a) h ≡ p
++    → pow-Fits top p
++    → pow-Fits top (a *ℤ a)
++pow-square-fits top t a h p no_square left right above same (high, low) =
++    let n = positive_part h in
++    let s = magnitude (a *ℤ a) in
++    let s-pos : 0 < s = rw (pow-magnitude-mul a a)
++      (mul-pos (pow-magnitude-pos a right) (pow-magnitude-pos a right)) in
++    let power-large : s ≤ s ^ n = omega (pow-le-pow_right s-pos {i = 1} {j = n} above, pow-suc s 0, pow-zero s) in
++    let product-large : s ^ n ≤ magnitude t * s ^ n =
++      omega (le-mul_of_pos_right (s ^ n) (pow-magnitude-pos t left)) in
++    let size : magnitude p ≡ magnitude t * s ^ n =
++      ap magnitude (sym same) ∙ pow-magnitude-mul t _ ∙ ap (magnitude t *◌) (pow-magnitude (a *ℤ a) n) in
++    let not-least : s ≢ suc top = λ e. no_square (magnitude a) (sym (pow-magnitude-mul a a) ∙ e) in
++    let p-small : magnitude p ≤ suc top = omega (high, low, integers) in
++    let s-small : s ≤ top = omega in
++    (omega (magnitude-parts (a *ℤ a)), omega (pow-square-negative a))
++
++-- No power beyond the width of the type is in range.
++pow-large : (top e : ℕ) (k : ℤ)
++    → suc top < 2 ^ e
++    → k ≢ pos 0
++    → k ≢ pos 1
++    → k ≢ negsuc 0
++    → pow-Fits top (Functions.power k e)
++    → ⊥
++pow-large top e k wide not_zero not_one not_minus_one (high, low) =
++    let base : 2 ≤ magnitude k = omega integers in
++    omega (high, low, wide, pow-le-pow_left base e, pow-magnitude k e, integers)
++
++pow-no_square : (low m : ℕ) {n : ℕ} → low * low < n → n < suc low * suc low → m * m ≢ n
++pow-no_square low m under over same =
++    let split : (m ≤ low) ⊎ (suc low ≤ m) = omega in
++    elim split [
++      | inl h ↦ omega (mul-le-mul h h)
++      | inr h ↦ omega (mul-le-mul h h)
++    ]
++
++-- ── The powers of 0, 1 and -1, as the method returns them
++
++pow-zero-result : (k e c : ℤ)
++    → pos 0 ≤ℤ e
++    → k ≡ pos 0
++    → ((e ≡ pos 0) × (c ≡ pos 1)) ⊎ ((e ≢ pos 0) × (c ≡ pos 0))
++    → c ≡ Functions.pow k e
++pow-zero-result k e c low nought (inl (none, one)) =
++    one ∙ sym (Functions.power-zero k) ∙ ap (Functions.pow k) (sym none)
++pow-zero-result k e c low nought (inr (some, nothing)) =
++    nothing ∙ sym (pow-of_zero (positive_part e) (omega integers))
++      ∙ ap (λ k. Functions.pow k e) (sym nought)
++
++pow-one-result : (k e : ℤ) → k ≡ pos 1 → pos 1 ≡ Functions.pow k e
++pow-one-result k e one = sym (pow-of_one (positive_part e)) ∙ ap (λ k. Functions.pow k e) (sym one)
++
++pow-minus_one-result : (k e c : ℤ)
++    → IsInt e
++    → pos 0 ≤ℤ e
++    → k ≡ negsuc 0
++    → ((and_int e (pos 1) ≡ pos 0) × (c ≡ pos 1)) ⊎ ((and_int e (pos 1) ≢ pos 0) × (c ≡ negsuc 0))
++    → c ≡ Functions.pow k e
++pow-minus_one-result k e c fits low minus_one (inl (even, one)) =
++    one ∙ sym (pow-of_minus_one_even (positive_part e) (pow-is_even e fits low even))
++      ∙ ap (λ k. Functions.pow k e) (sym minus_one)
++pow-minus_one-result k e c fits low minus_one (inr (odd, one)) =
++    one ∙ sym (pow-of_minus_one_odd (positive_part e) (pow-is_odd e fits low odd))
++      ∙ ap (λ k. Functions.pow k e) (sym minus_one)
++
++-- ── The range of int
++
++pow-int-in : (a : ℤ) → negsuc 2147483647 ≤ℤ a → a ≤ℤ pos 2147483647 → pow-Fits 2147483647 a
++pow-int-in a low high = (omega integers, omega integers)
++
++pow-int-is : (a : ℤ) → pow-Fits 2147483647 a → IsInt a
++pow-int-is a (high, low) = record { to_max = high; from_min = low }
++
++pow-int-out : (e c p : ℤ)
++    → pos 0 ≤ℤ e
++    → IsInt c
++    → c ≡ p
++    → ((e <ℤ pos 0) ⊎ (p <ℤ negsuc 2147483647)) ⊎ (pos 2147483647 <ℤ p)
++    → ⊥
++pow-int-out e c p low fits same outside =
++    let inside : IsInt p = subst IsInt same fits in
++    elim outside [
++      | inl (inl h) ↦ omega integers
++      | inl (inr h) ↦ omega integers
++      | inr h ↦ omega integers
++    ]
++
++pow-int-no_square : (m : ℕ) → m * m ≢ suc 2147483647
++pow-int-no_square m = pow-no_square 46340 m omega omega
++
++-- ── The range of long
++
++pow-long-in : (a : ℤ) → negsuc 9223372036854775807 ≤ℤ a → a ≤ℤ pos 9223372036854775807 → pow-Fits 9223372036854775807 a
++pow-long-in a low high = (omega integers, omega integers)
++
++pow-long-is : (a : ℤ) → pow-Fits 9223372036854775807 a → IsLong a
++pow-long-is a (high, low) = record { to_max = high; from_min = low }
++
++pow-long-out : (e c p : ℤ)
++    → pos 0 ≤ℤ e
++    → IsLong c
++    → c ≡ p
++    → ((e <ℤ pos 0) ⊎ (p <ℤ negsuc 9223372036854775807)) ⊎ (pos 9223372036854775807 <ℤ p)
++    → ⊥
++pow-long-out e c p low fits same outside =
++    let inside : IsLong p = subst IsLong same fits in
++    elim outside [
++      | inl (inl h) ↦ omega integers
++      | inl (inr h) ↦ omega integers
++      | inr h ↦ omega integers
++    ]
++
++pow-long-no_square : (m : ℕ) → m * m ≢ suc 9223372036854775807
++pow-long-no_square m = pow-no_square 3037000499 m omega omega
++
++-- ── The obligations
++
++-- ensures
++pub pow_int_int_post_1 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≡ (pos 0)))
++    → (choice_0 : ℤ)
++    → (h9 : (IsInt choice_0))
++    → (h10 : (((e_0 ≡ (pos 0)) × (choice_0 ≡ (pos 1))) ⊎ ((e_0 ≢ (pos 0)) × (choice_0 ≡ (pos 0)))))
++    → (h11 : ((pos 0) ≤ℤ e_0))
++    → (h12 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h13 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → (choice_0 ≡ (Functions.pow k_0 e_0))
++pow_int_int_post_1 k_0 h2 e_0 h4 h5 h6 h7 choice_0 h9 h10 h11 h12 h13 =
++    pow-zero-result k_0 e_0 choice_0 h6 h7 h10
++
++-- the method must throw, and not return
++pub pow_int_int_post_2 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≡ (pos 0)))
++    → (choice_0 : ℤ)
++    → (h9 : (IsInt choice_0))
++    → (h10 : (((e_0 ≡ (pos 0)) × (choice_0 ≡ (pos 1))) ⊎ ((e_0 ≢ (pos 0)) × (choice_0 ≡ (pos 0)))))
++    → (h11 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_int_int_post_2 k_0 h2 e_0 h4 h5 h6 h7 choice_0 h9 h10 h11 =
++    pow-int-out e_0 choice_0 _ h6 h9 (pow-zero-result k_0 e_0 choice_0 h6 h7 h10) h11
++
++-- ensures
++pub pow_int_int_post_3 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≡ (pos 1)))
++    → (h9 : ((pos 0) ≤ℤ e_0))
++    → (h10 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h11 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → ((pos 1) ≡ (Functions.pow k_0 e_0))
++pow_int_int_post_3 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 h11 =
++    pow-one-result k_0 e_0 h8
++
++-- the method must throw, and not return
++pub pow_int_int_post_4 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≡ (pos 1)))
++    → (h9 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_int_int_post_4 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 =
++    pow-int-out e_0 (pos 1) _ h6 (pow-int-is (pos 1) (omega, omega)) (pow-one-result k_0 e_0 h8) h9
++
++-- ensures
++pub pow_int_int_post_5 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≡ (negsuc 0)))
++    → (choice_1 : ℤ)
++    → (h11 : (IsInt choice_1))
++    → (h12 : ((((and_int e_0 (pos 1)) ≡ (pos 0)) × (choice_1 ≡ (pos 1))) ⊎ (((and_int e_0 (pos 1)) ≢ (pos 0)) × (choice_1 ≡ (negsuc 0)))))
++    → (h13 : ((pos 0) ≤ℤ e_0))
++    → (h14 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h15 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → (choice_1 ≡ (Functions.pow k_0 e_0))
++pow_int_int_post_5 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 choice_1 h11 h12 h13 h14 h15 =
++    pow-minus_one-result k_0 e_0 choice_1 h4 h6 h9 h12
++
++-- the method must throw, and not return
++pub pow_int_int_post_6 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≡ (negsuc 0)))
++    → (choice_1 : ℤ)
++    → (h11 : (IsInt choice_1))
++    → (h12 : ((((and_int e_0 (pos 1)) ≡ (pos 0)) × (choice_1 ≡ (pos 1))) ⊎ (((and_int e_0 (pos 1)) ≢ (pos 0)) × (choice_1 ≡ (negsuc 0)))))
++    → (h13 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_int_int_post_6 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 choice_1 h11 h12 h13 =
++    pow-int-out e_0 choice_1 _ h6 h11 (pow-minus_one-result k_0 e_0 choice_1 h4 h6 h9 h12) h13
++
++-- the contract does not allow java.lang.ArithmeticException
++pub pow_int_int_throw_2 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : ((pos 31) <ℤ e_0))
++    → (h11 : ((pos 0) ≤ℤ e_0))
++    → (h12 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h13 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → ⊥
++pow_int_int_throw_2 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =
++    pow-large 2147483647 (positive_part e_0) k_0
++      (omega (two-pow-le-two-pow 32 (positive_part e_0) (omega integers))) h7 h8 h9 (pow-int-in _ h12 h13)
++
++-- the contract does not allow java.lang.ArithmeticException
++pub pow_int_int_throw_3 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : ((IsInt (result_0 *ℤ k2p_0)) → ⊥))
++    → (h24 : ((pos 0) ≤ℤ e_0))
++    → (h25 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h26 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → ⊥
++pow_int_int_throw_3 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    h23 (pow-int-is _ (pow-odd-fits 2147483647 result_0 k2p_0 (shift-right_int exp_0 (pos 1)) _ h20
++      (pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) (pow-int-in _ h25 h26)))
++
++-- ensures
++pub pow_int_int_post_7 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : (IsInt (result_0 *ℤ k2p_0)))
++    → (h24 : ((shift-right_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h25 : ((pos 0) ≤ℤ e_0))
++    → (h26 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h27 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → ((result_0 *ℤ k2p_0) ≡ (Functions.pow k_0 e_0))
++pow_int_int_post_7 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 =
++    pow-last _ (k2p_0 *ℤ k2p_0) _ h24 ∙ pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21
++
++-- the method must throw, and not return
++pub pow_int_int_post_8 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : (IsInt (result_0 *ℤ k2p_0)))
++    → (h24 : ((shift-right_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h25 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_int_int_post_8 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 =
++    pow-int-out e_0 (result_0 *ℤ k2p_0) _ h6 h23
++      (pow-last _ (k2p_0 *ℤ k2p_0) _ h24 ∙ pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) h25
++
++-- the contract does not allow java.lang.ArithmeticException
++pub pow_int_int_throw_4 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : (IsInt (result_0 *ℤ k2p_0)))
++    → (h24 : ((shift-right_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h25 : ((IsInt (k2p_0 *ℤ k2p_0)) → ⊥))
++    → (h26 : ((pos 0) ≤ℤ e_0))
++    → (h27 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h28 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → ⊥
++pow_int_int_throw_4 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 =
++    h25 (pow-int-is _ (pow-square-fits 2147483647 (result_0 *ℤ k2p_0) k2p_0 (shift-right_int exp_0 (pos 1)) _
++      pow-int-no_square
++      (pow-nonzero-mul result_0 k2p_0 h19 h20) h20 (pow-half-pos exp_0 h17 h24)
++      (pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) (pow-int-in _ h27 h28)))
++
++-- loop_invariant after a round
++pub pow_int_int_loop1_step_5 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : (IsInt (result_0 *ℤ k2p_0)))
++    → (h24 : ((shift-right_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h25 : (IsInt (k2p_0 *ℤ k2p_0)))
++    → (((result_0 *ℤ k2p_0) *ℤ (Functions.pow (k2p_0 *ℤ k2p_0) (shift-right_int exp_0 (pos 1)))) ≡ (Functions.pow k_0 e_0))
++pow_int_int_loop1_step_5 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 =
++    pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21
++
++-- ensures
++pub pow_int_int_post_9 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h23 : ((shift-right_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h24 : ((pos 0) ≤ℤ e_0))
++    → (h25 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h26 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → (result_0 ≡ (Functions.pow k_0 e_0))
++pow_int_int_post_9 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    pow-last _ (k2p_0 *ℤ k2p_0) _ h23 ∙ pow-step-even result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21
++
++-- the method must throw, and not return
++pub pow_int_int_post_10 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h23 : ((shift-right_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h24 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_int_int_post_10 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 =
++    pow-int-out e_0 result_0 _ h6 h12
++      (pow-last _ (k2p_0 *ℤ k2p_0) _ h23 ∙ pow-step-even result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) h24
++
++-- the contract does not allow java.lang.ArithmeticException
++pub pow_int_int_throw_5 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h23 : ((shift-right_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h24 : ((IsInt (k2p_0 *ℤ k2p_0)) → ⊥))
++    → (h25 : ((pos 0) ≤ℤ e_0))
++    → (h26 : ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h27 : ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647)))
++    → ⊥
++pow_int_int_throw_5 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 =
++    h24 (pow-int-is _ (pow-square-fits 2147483647 result_0 k2p_0 (shift-right_int exp_0 (pos 1)) _
++      pow-int-no_square h19 h20
++      (pow-half-pos exp_0 h17 h23)
++      (pow-step-even result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) (pow-int-in _ h26 h27)))
++
++-- loop_invariant after a round
++pub pow_int_int_loop1_step_10 :
++    (k_0 : ℤ)
++    → (h2 : (IsInt k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 2147483647) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 2147483647))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 2147483647))) ⊎ ((pos 2147483647) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 31)))
++    → (result_0 : ℤ)
++    → (h12 : (IsInt result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsInt k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 31)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h23 : ((shift-right_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h24 : (IsInt (k2p_0 *ℤ k2p_0)))
++    → ((result_0 *ℤ (Functions.pow (k2p_0 *ℤ k2p_0) (shift-right_int exp_0 (pos 1)))) ≡ (Functions.pow k_0 e_0))
++pow_int_int_loop1_step_10 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 =
++    pow-step-even result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21
++
++-- ensures
++pub pow_long_int_post_1 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≡ (pos 0)))
++    → (choice_0 : ℤ)
++    → (h9 : (IsLong choice_0))
++    → (h10 : (((e_0 ≡ (pos 0)) × (choice_0 ≡ (pos 1))) ⊎ ((e_0 ≢ (pos 0)) × (choice_0 ≡ (pos 0)))))
++    → (h11 : ((pos 0) ≤ℤ e_0))
++    → (h12 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h13 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → (choice_0 ≡ (Functions.pow k_0 e_0))
++pow_long_int_post_1 k_0 h2 e_0 h4 h5 h6 h7 choice_0 h9 h10 h11 h12 h13 =
++    pow-zero-result k_0 e_0 choice_0 h6 h7 h10
++
++-- the method must throw, and not return
++pub pow_long_int_post_2 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≡ (pos 0)))
++    → (choice_0 : ℤ)
++    → (h9 : (IsLong choice_0))
++    → (h10 : (((e_0 ≡ (pos 0)) × (choice_0 ≡ (pos 1))) ⊎ ((e_0 ≢ (pos 0)) × (choice_0 ≡ (pos 0)))))
++    → (h11 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_long_int_post_2 k_0 h2 e_0 h4 h5 h6 h7 choice_0 h9 h10 h11 =
++    pow-long-out e_0 choice_0 _ h6 h9 (pow-zero-result k_0 e_0 choice_0 h6 h7 h10) h11
++
++-- ensures
++pub pow_long_int_post_3 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≡ (pos 1)))
++    → (h9 : ((pos 0) ≤ℤ e_0))
++    → (h10 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h11 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → ((pos 1) ≡ (Functions.pow k_0 e_0))
++pow_long_int_post_3 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 h11 =
++    pow-one-result k_0 e_0 h8
++
++-- the method must throw, and not return
++pub pow_long_int_post_4 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≡ (pos 1)))
++    → (h9 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_long_int_post_4 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 =
++    pow-long-out e_0 (pos 1) _ h6 (pow-long-is (pos 1) (omega, omega)) (pow-one-result k_0 e_0 h8) h9
++
++-- ensures
++pub pow_long_int_post_5 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≡ (negsuc 0)))
++    → (choice_1 : ℤ)
++    → (h11 : (IsLong choice_1))
++    → (h12 : ((((and_int e_0 (pos 1)) ≡ (pos 0)) × (choice_1 ≡ (pos 1))) ⊎ (((and_int e_0 (pos 1)) ≢ (pos 0)) × (choice_1 ≡ (negsuc 0)))))
++    → (h13 : ((pos 0) ≤ℤ e_0))
++    → (h14 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h15 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → (choice_1 ≡ (Functions.pow k_0 e_0))
++pow_long_int_post_5 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 choice_1 h11 h12 h13 h14 h15 =
++    pow-minus_one-result k_0 e_0 choice_1 h4 h6 h9 h12
++
++-- the method must throw, and not return
++pub pow_long_int_post_6 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≡ (negsuc 0)))
++    → (choice_1 : ℤ)
++    → (h11 : (IsLong choice_1))
++    → (h12 : ((((and_int e_0 (pos 1)) ≡ (pos 0)) × (choice_1 ≡ (pos 1))) ⊎ (((and_int e_0 (pos 1)) ≢ (pos 0)) × (choice_1 ≡ (negsuc 0)))))
++    → (h13 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_long_int_post_6 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 choice_1 h11 h12 h13 =
++    pow-long-out e_0 choice_1 _ h6 h11 (pow-minus_one-result k_0 e_0 choice_1 h4 h6 h9 h12) h13
++
++-- the contract does not allow java.lang.ArithmeticException
++pub pow_long_int_throw_2 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : ((pos 63) <ℤ e_0))
++    → (h11 : ((pos 0) ≤ℤ e_0))
++    → (h12 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h13 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → ⊥
++pow_long_int_throw_2 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =
++    pow-large 9223372036854775807 (positive_part e_0) k_0
++      (omega (two-pow-le-two-pow 64 (positive_part e_0) (omega integers))) h7 h8 h9 (pow-long-in _ h12 h13)
++
++-- the contract does not allow java.lang.ArithmeticException
++pub pow_long_int_throw_3 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : ((IsLong (result_0 *ℤ k2p_0)) → ⊥))
++    → (h24 : ((pos 0) ≤ℤ e_0))
++    → (h25 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h26 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → ⊥
++pow_long_int_throw_3 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    h23 (pow-long-is _ (pow-odd-fits 9223372036854775807 result_0 k2p_0 (shift-right_int exp_0 (pos 1)) _ h20
++      (pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) (pow-long-in _ h25 h26)))
++
++-- ensures
++pub pow_long_int_post_7 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : (IsLong (result_0 *ℤ k2p_0)))
++    → (h24 : ((shift-right_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h25 : ((pos 0) ≤ℤ e_0))
++    → (h26 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h27 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → ((result_0 *ℤ k2p_0) ≡ (Functions.pow k_0 e_0))
++pow_long_int_post_7 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 =
++    pow-last _ (k2p_0 *ℤ k2p_0) _ h24 ∙ pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21
++
++-- the method must throw, and not return
++pub pow_long_int_post_8 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : (IsLong (result_0 *ℤ k2p_0)))
++    → (h24 : ((shift-right_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h25 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_long_int_post_8 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 =
++    pow-long-out e_0 (result_0 *ℤ k2p_0) _ h6 h23
++      (pow-last _ (k2p_0 *ℤ k2p_0) _ h24 ∙ pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) h25
++
++-- the contract does not allow java.lang.ArithmeticException
++pub pow_long_int_throw_4 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : (IsLong (result_0 *ℤ k2p_0)))
++    → (h24 : ((shift-right_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h25 : ((IsLong (k2p_0 *ℤ k2p_0)) → ⊥))
++    → (h26 : ((pos 0) ≤ℤ e_0))
++    → (h27 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h28 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → ⊥
++pow_long_int_throw_4 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 =
++    h25 (pow-long-is _ (pow-square-fits 9223372036854775807 (result_0 *ℤ k2p_0) k2p_0 (shift-right_int exp_0 (pos 1)) _
++      pow-long-no_square
++      (pow-nonzero-mul result_0 k2p_0 h19 h20) h20 (pow-half-pos exp_0 h17 h24)
++      (pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) (pow-long-in _ h27 h28)))
++
++-- loop_invariant after a round
++pub pow_long_int_loop1_step_5 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h23 : (IsLong (result_0 *ℤ k2p_0)))
++    → (h24 : ((shift-right_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h25 : (IsLong (k2p_0 *ℤ k2p_0)))
++    → (((result_0 *ℤ k2p_0) *ℤ (Functions.pow (k2p_0 *ℤ k2p_0) (shift-right_int exp_0 (pos 1)))) ≡ (Functions.pow k_0 e_0))
++pow_long_int_loop1_step_5 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 =
++    pow-step-odd result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21
++
++-- ensures
++pub pow_long_int_post_9 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h23 : ((shift-right_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h24 : ((pos 0) ≤ℤ e_0))
++    → (h25 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h26 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → (result_0 ≡ (Functions.pow k_0 e_0))
++pow_long_int_post_9 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    pow-last _ (k2p_0 *ℤ k2p_0) _ h23 ∙ pow-step-even result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21
++
++-- the method must throw, and not return
++pub pow_long_int_post_10 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h23 : ((shift-right_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h24 : (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0))))
++    → ⊥
++pow_long_int_post_10 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 =
++    pow-long-out e_0 result_0 _ h6 h12
++      (pow-last _ (k2p_0 *ℤ k2p_0) _ h23 ∙ pow-step-even result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) h24
++
++-- the contract does not allow java.lang.ArithmeticException
++pub pow_long_int_throw_5 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h23 : ((shift-right_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h24 : ((IsLong (k2p_0 *ℤ k2p_0)) → ⊥))
++    → (h25 : ((pos 0) ≤ℤ e_0))
++    → (h26 : ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)))
++    → (h27 : ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807)))
++    → ⊥
++pow_long_int_throw_5 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 =
++    h24 (pow-long-is _ (pow-square-fits 9223372036854775807 result_0 k2p_0 (shift-right_int exp_0 (pos 1)) _
++      pow-long-no_square h19 h20
++      (pow-half-pos exp_0 h17 h23)
++      (pow-step-even result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21) (pow-long-in _ h26 h27)))
++
++-- loop_invariant after a round
++pub pow_long_int_loop1_step_10 :
++    (k_0 : ℤ)
++    → (h2 : (IsLong k_0))
++    → (e_0 : ℤ)
++    → (h4 : (IsInt e_0))
++    → (h5 : ((((pos 0) ≤ℤ e_0) × ((negsuc 9223372036854775807) ≤ℤ (Functions.pow k_0 e_0)) × ((Functions.pow k_0 e_0) ≤ℤ (pos 9223372036854775807))) ⊎ (((e_0 <ℤ (pos 0)) ⊎ ((Functions.pow k_0 e_0) <ℤ (negsuc 9223372036854775807))) ⊎ ((pos 9223372036854775807) <ℤ (Functions.pow k_0 e_0)))))
++    → (h6 : ((pos 0) ≤ℤ e_0))
++    → (h7 : (k_0 ≢ (pos 0)))
++    → (h8 : (k_0 ≢ (pos 1)))
++    → (h9 : (k_0 ≢ (negsuc 0)))
++    → (h10 : (e_0 ≤ℤ (pos 63)))
++    → (result_0 : ℤ)
++    → (h12 : (IsLong result_0))
++    → (exp_0 : ℤ)
++    → (h14 : (IsInt exp_0))
++    → (k2p_0 : ℤ)
++    → (h16 : (IsLong k2p_0))
++    → (h17 : ((pos 0) ≤ℤ exp_0))
++    → (h18 : (exp_0 ≤ℤ (pos 63)))
++    → (h19 : (result_0 ≢ (pos 0)))
++    → (h20 : (k2p_0 ≢ (pos 0)))
++    → (h21 : ((result_0 *ℤ (Functions.pow k2p_0 exp_0)) ≡ (Functions.pow k_0 e_0)))
++    → (h22 : ((and_int exp_0 (pos 1)) ≡ (pos 0)))
++    → (h23 : ((shift-right_int exp_0 (pos 1)) ≢ (pos 0)))
++    → (h24 : (IsLong (k2p_0 *ℤ k2p_0)))
++    → ((result_0 *ℤ (Functions.pow (k2p_0 *ℤ k2p_0) (shift-right_int exp_0 (pos 1)))) ≡ (Functions.pow k_0 e_0))
++pow_long_int_loop1_step_10 k_0 h2 e_0 h4 h5 h6 h7 h8 h9 h10 result_0 h12 exp_0 h14 k2p_0 h16 h17 h18 h19 h20 h21 h22 h23 h24 =
++    pow-step-even result_0 k2p_0 exp_0 h14 h17 h22 ∙ h21
++
++-- ── gcd
++
++-- ── The greatest common divisor of natural numbers
++
++gcd-unique : (a b g : ℕ) → g ∣ a → g ∣ b → ((c : ℕ) → c ∣ a → c ∣ b → c ∣ g) → Gcd.gcd a b ≡ g
++gcd-unique a b g left right greatest =
++    dvd_antisymm (greatest _ (Gcd.gcd-dvd_left a b) (Gcd.gcd-dvd_right a b)) (Gcd.dvd-gcd g a b left right)
++
++gcd-comm : (a b : ℕ) → Gcd.gcd a b ≡ Gcd.gcd b a
++gcd-comm a b = gcd-unique a b _ (Gcd.gcd-dvd_right b a) (Gcd.gcd-dvd_left b a) (λ c p q. Gcd.dvd-gcd c b a q p)
++
++gcd-self : (a : ℕ) → Gcd.gcd a a ≡ a
++gcd-self a = gcd-unique a a a (dvd_refl a) (dvd_refl a) (λ c p q. p)
++
++gcd-zero-left : (a : ℕ) → Gcd.gcd 0 a ≡ a
++gcd-zero-left a = gcd-unique 0 a a (dvd_of_mod-eq-zero a omega) (dvd_refl a) (λ c p q. q)
++
++-- A divisor of an odd number has no factor two.
++gcd-odd-divisor : (c a b : ℕ) → b % 2 ≡ 1 → c ∣ b → c ∣ a * 2 → c ∣ a
++gcd-odd-divisor c a b odd divides h = Gcd.dvd_of_Coprime 2 c a coprime (subst (c ∣◌) (mul_comm a 2) h)
++  where
++    coprime : Gcd.Coprime 2 c
++    coprime k two in_c =
++        let at_most : k ≤ 2 = le_of_dvd omega two in
++        let positive : 0 < k = pos_of_dvd_of_pos two omega in
++        let not_two : k ≢ 2 = λ same.
++          omega (odd, mod-eq-zero_of_dvd 2 (subst (◌∣ b) same (dvd_trans k in_c divides))) in
++        omega
++
++gcd-odd-divisor-pow : (s c a b : ℕ) → b % 2 ≡ 1 → c ∣ b → c ∣ a * 2 ^ s → c ∣ a
++gcd-odd-divisor-pow zero c a b odd divides h = subst (c ∣◌) omega h
++gcd-odd-divisor-pow (suc s) c a b odd divides h =
++    gcd-odd-divisor-pow s c a b odd divides
++      (gcd-odd-divisor c (a * 2 ^ s) b odd divides (subst (c ∣◌) omega h))
++
++-- Factors two of one number do not matter if the other is odd.
++gcd-drop-twos : (s a b : ℕ) → b % 2 ≡ 1 → Gcd.gcd (a * 2 ^ s) b ≡ Gcd.gcd a b
++gcd-drop-twos s a b odd =
++    gcd-unique (a * 2 ^ s) b (Gcd.gcd a b) (dvd-mul_right_of_dvd _ (Gcd.gcd-dvd_left a b) (2 ^ s)) (Gcd.gcd-dvd_right a b)
++      (λ c p q. Gcd.dvd-gcd c a b (gcd-odd-divisor-pow s c a b odd q p) q)
++
++gcd-scale : (a b k : ℕ) → 0 < k → Gcd.gcd (a * k) (b * k) ≡ Gcd.gcd a b * k
++gcd-scale a b k positive =
++    gcd-unique (a * k) (b * k) (Gcd.gcd a b * k)
++      (mul-dvd-mul_right _ (Gcd.gcd-dvd_left a b) k) (mul-dvd-mul_right _ (Gcd.gcd-dvd_right a b) k)
++      (λ c p q. dvd_trans c (Gcd.dvd-gcd c (a * k) (b * k) p q) greatest)
++  where
++    g : ℕ
++    g = Gcd.gcd (a * k) (b * k)
++    split : g / k * k ≡ g
++    split = div-mul_cancel k (Gcd.dvd-gcd k (a * k) (b * k) (dvd-mul_left k a) (dvd-mul_left k b))
++    part : (x : ℕ) → g ∣ x * k → g / k ∣ x
++    part x h = dvd_of_mul-dvd-mul_right (g / k) positive (subst (◌∣ x * k) (sym split) h)
++    greatest : g ∣ Gcd.gcd a b * k
++    greatest =
++        subst (◌∣ Gcd.gcd a b * k) split
++          (mul-dvd-mul_right (g / k) (Gcd.dvd-gcd (g / k) a b (part a (Gcd.gcd-dvd_left _ _)) (part b (Gcd.gcd-dvd_right _ _))) k)
++
++gcd-twos-le : (i j a b : ℕ) → a % 2 ≡ 1 → i ≤ j → Gcd.gcd (a * 2 ^ i) (b * 2 ^ j) ≡ Gcd.gcd a b * 2 ^ i
++gcd-twos-le i j a b odd le =
++    ap (Gcd.gcd (a * 2 ^ i)) {y = b * 2 ^ (j - i) * 2 ^ i}
++      (ap (λ e. b * 2 ^ e) {y = (j - i) + i} omega ∙ ap (b *◌) (pow-add 2 (j - i) i) ∙ sym (mul_assoc b _ _))
++    ∙ gcd-scale a (b * 2 ^ (j - i)) (2 ^ i) (two-pow-pos i)
++    ∙ ap (◌* 2 ^ i) (gcd-comm a _ ∙ gcd-drop-twos (j - i) b a odd ∙ gcd-comm b a)
++
++gcd-twos : (i j a b : ℕ) → a % 2 ≡ 1 → b % 2 ≡ 1 → Gcd.gcd (a * 2 ^ i) (b * 2 ^ j) ≡ Gcd.gcd a b * 2 ^ min i j
++gcd-twos i j a b odd_a odd_b =
++    let order : (i ≤ j) ⊎ (j ≤ i) = omega in
++    elim order [
++      | inl h ↦ gcd-twos-le i j a b odd_a h ∙ ap (λ e. Gcd.gcd a b * 2 ^ e) {y = min i j} omega
++      | inr h ↦ gcd-comm _ _ ∙ gcd-twos-le j i b a odd_b h ∙ ap (◌* 2 ^ j) (gcd-comm b a) ∙ ap (λ e. Gcd.gcd a b * 2 ^ e) {y = min i j} omega
++    ]
++
++gcd-sub : (a b : ℕ) → b ≤ a → Gcd.gcd (a - b) b ≡ Gcd.gcd a b
++gcd-sub a b le =
++    gcd-unique (a - b) b (Gcd.gcd a b)
++      (dvd-sub _ (Gcd.gcd-dvd_left a b) (Gcd.gcd-dvd_right a b)) (Gcd.gcd-dvd_right a b)
++      (λ c p q. Gcd.dvd-gcd c a b (subst (c ∣◌) {y = a} omega (dvd-add c p q)) q)
++
++-- One round of the loop, on natural numbers.
++gcd-round : (a b m t : ℕ) → a % 2 ≡ 1 → b % 2 ≡ 1 → (a - b) + (b - a) ≡ m * 2 ^ t
++    → Gcd.gcd m (min a b) ≡ Gcd.gcd a b
++gcd-round a b m t odd_a odd_b same =
++    let order : (b ≤ a) ⊎ (a ≤ b) = omega in
++    elim order [
++      | inl h ↦ ap (Gcd.gcd m) {y = b} omega ∙ sym (gcd-drop-twos t m b odd_b)
++          ∙ ap (λ d. Gcd.gcd d b) {y = a - b} omega ∙ gcd-sub a b h
++      | inr h ↦ ap (Gcd.gcd m) {y = a} omega ∙ sym (gcd-drop-twos t m a odd_a)
++          ∙ ap (λ d. Gcd.gcd d a) {y = b - a} omega ∙ gcd-sub b a h ∙ gcd-comm b a
++    ]
++
++-- ── Trailing zeros
++
++-- The two's complement value of -n has the trailing zeros of n.
++gcd-zeros : (w n : ℕ) → 0 < n → n < 2 ^ w
++    → (m : ℕ) × (n ≡ m * 2 ^ trailing-zeros w (2 ^ w - n)) × (m % 2 ≡ 1) × (trailing-zeros w (2 ^ w - n) < w)
++unfolding trailing-zeros
++gcd-zeros zero n positive small = absurd omega
++gcd-zeros (suc w) n positive small =
++    let parity : (n % 2 ≡ 0) ⊎ (n % 2 ≡ 1) = omega in
++    elim parity [
++      | inl even ↦
++        let (m, same, odd, below) = gcd-zeros w (n / 2) omega omega in
++        let t = trailing-zeros w (2 ^ w - n / 2) in
++        let step : trailing-zeros (suc w) (2 ^ suc w - n) ≡ suc t = 
++          grind_qf (ap (trailing-zeros w) {x = (2 ^ suc w - n) / 2} {y = 2 ^ w - n / 2} omega,
++            (let e : (2 ^ suc w - n) % 2 ≡ 0 = omega in e)) in
++        (m, omega same ∙ ap (λ e. m * 2 ^ e) {x = suc t} (sym step), odd, omega step)
++      | inr odd ↦
++        let step : trailing-zeros (suc w) (2 ^ suc w - n) ≡ 0 = 
++          grind_qf (let e : (2 ^ suc w - n) % 2 ≡ 1 = omega in e) in
++        (n, omega ∙ ap (λ e. n * 2 ^ e) {x = 0} (sym step), odd, omega step)
++    ]
++
++-- An arithmetic shift of -n that removes the trailing zeros divides n by a power of two.
++gcd-shift : (w n : ℕ) → 0 < n → n < 2 ^ w
++    → (m : ℕ) × (n ≡ m * 2 ^ trailing-zeros w (2 ^ w - n)) × (m % 2 ≡ 1) × (trailing-zeros w (2 ^ w - n) < w)
++      × (floor_div (negative n) (2 ^ trailing-zeros w (2 ^ w - n)) ≡ negative m)
++gcd-shift w zero positive small = absurd omega
++gcd-shift w (suc k) positive small =
++    let (m, same, odd, below) = gcd-zeros w (suc k) positive small in
++    let t = trailing-zeros w (2 ^ w - suc k) in
++    (m, same, odd, below, gcd-floor k m (2 ^ t) omega (two-pow-pos t) same)
++  where
++    gcd-floor : (k m d : ℕ) → 0 < m → 0 < d → suc k ≡ m * d → floor_div (negsuc k) d ≡ negative m
++    gcd-floor k zero d m_pos d_pos same = absurd omega
++    gcd-floor k (suc m) d m_pos d_pos same =
++        ap negsuc (ap (◌/ d) {y = m * d + (d - 1)} omega ∙ mul-add-div_right d_pos m (d - 1)
++          ∙ omega (native.Nat.div-eq_of_lt {n = d - 1} {m = d} omega))
++
++-- ── Integers
++
++gcd-min : (i j : ℕ) → min_ℤ (pos i) (pos j) ≡ pos (min i j)
++gcd-min i j = grind_qf
++
++gcd-pow : (i j : ℕ) → Functions.pow (pos 2) (min_ℤ (pos i) (pos j)) ≡ pos (2 ^ min i j)
++gcd-pow i j = ap (Functions.pow (pos 2)) (gcd-min i j) ∙ Functions.power-pos 2 (min i j)
++
++gcd-magnitude : (n : ℕ) → magnitude (negative n) ≡ n
++gcd-magnitude n = omega integers
++
++gcd-negative : (a : ℤ) → a ≤ℤ pos 0 → a ≡ negative (magnitude a)
++gcd-negative a h = omega integers
++
++gcd-parity : (a : ℤ) → a %ℤ pos 2 ≢ pos 0 → magnitude a % 2 ≡ 1
++gcd-parity a h = omega integers
++
++gcd-odd : (n : ℕ) → n % 2 ≡ 1 → negative n %ℤ pos 2 ≢ pos 0
++gcd-odd n h = omega integers
++
++gcd-max : (a b : ℤ) → a <ℤ pos 0 → b <ℤ pos 0 → magnitude (max_ℤ a b) ≡ min (magnitude a) (magnitude b)
++gcd-max (pos a) b h k = absurd (omega integers)
++gcd-max (negsuc a) (pos b) h k = absurd (omega integers)
++gcd-max (negsuc a) (negsuc b) h k = grind_qf
++
++gcd-remainder : (a : ℤ) (g : ℕ) → g ∣ magnitude a → a %ℤ pos g ≡ pos 0
++gcd-remainder (pos a) g h = ap pos (mod-eq-zero_of_dvd g h)
++gcd-remainder (negsuc a) g h = ap negative (mod-eq-zero_of_dvd g h)
++
++gcd-divides : (a d : ℤ) → a %ℤ d ≡ pos 0 → magnitude d ∣ magnitude a
++gcd-divides (pos a) d h = dvd_of_mod-eq-zero (magnitude d) (ap magnitude h)
++gcd-divides (negsuc a) d h = dvd_of_mod-eq-zero (magnitude d) (sym (gcd-magnitude _) ∙ ap magnitude h)
++
++-- The number that is negated if it is positive.
++gcd-choice_int : (p c : ℤ) → IsInt p
++    → ((pos 0 <ℤ p) × (c ≡ wrap_int (neg_ℤ p))) ⊎ ((p ≤ℤ pos 0) × (c ≡ p))
++    → c ≡ negative (magnitude p)
++gcd-choice_int p c fits (inl (positive, same)) =
++    same ∙ wrap_int-id (neg_ℤ p) (record { to_max = omega integers; from_min = omega integers }) ∙ omega integers
++gcd-choice_int p c fits (inr (low, same)) = same ∙ gcd-negative p low
++
++gcd-unsigned_int : (n : ℕ) → 0 < n → n ≤ 2147483648 → unsigned_int (negative n) ≡ 2 ^ 32 - n
++unfolding unsigned_int
++gcd-unsigned_int zero positive small = absurd omega
++gcd-unsigned_int (suc n) positive small = omega (mod-eq_of_lt {n = n} {m = 4294967296} omega)
++
++gcd-trailing_int : (n : ℕ) → 0 < n → n ≤ 2147483648
++    → trailing-zeros_int (negative n) ≡ pos (trailing-zeros 32 (2 ^ 32 - n))
++gcd-trailing_int n positive small = ap (λ u. pos (trailing-zeros 32 u)) (gcd-unsigned_int n positive small)
++
++gcd-right_int : (n : ℕ) → 0 < n → n ≤ 2147483648
++    → (m t : ℕ) × (n ≡ m * 2 ^ t) × (m % 2 ≡ 1) × (t < 32) × (trailing-zeros_int (negative n) ≡ pos t)
++      × (shift-right_int (negative n) (trailing-zeros_int (negative n)) ≡ negative m)
++gcd-right_int n positive small =
++    let (m, same, odd, below, shift) = gcd-shift 32 n positive omega in
++    let t = trailing-zeros 32 (2 ^ 32 - n) in
++    let zeros = gcd-trailing_int n positive small in
++    (m, t, same, odd, below, zeros,
++      ap (shift-right_int (negative n)) zeros
++      ∙ ap (λ e. floor_div (negative n) (2 ^ e)) (mod-eq_of_lt below)
++      ∙ shift)
++
++gcd-negative-mul : (m k : ℕ) → negative m *ℤ pos k ≡ negative (m * k)
++gcd-negative-mul zero k = ap pos {y = 0} omega ∙ ap negative {x = 0} omega
++gcd-negative-mul (suc m) k = refl
++
++gcd-left_int : (m i j g : ℕ) → i < 32 → m * 2 ^ min i j ≡ g → g ≤ 2147483648
++    → shift-left_int (negative m) (min_ℤ (pos i) (pos j)) ≡ negative g
++gcd-left_int m i j g below same small =
++    ap (shift-left_int (negative m)) (gcd-min i j)
++    ∙ ap (λ e. wrap_int (negative m *ℤ pos (2 ^ e))) (mod-eq_of_lt {n = min i j} {m = 32} omega)
++    ∙ ap wrap_int {y = negative g} (gcd-negative-mul m (2 ^ min i j) ∙ ap negative same)
++    ∙ wrap_int-id (negative g) (record { to_max = omega integers; from_min = omega integers })
++
++-- The invariant, on natural numbers.
++gcd-invariant : (a b p q : ℤ) (i j : ℕ)
++    → Functions.gcd a b *ℤ Functions.pow (pos 2) (min_ℤ (pos i) (pos j)) ≡ Functions.gcd p q
++    → Gcd.gcd (magnitude a) (magnitude b) * 2 ^ min i j ≡ Gcd.gcd (magnitude p) (magnitude q)
++gcd-invariant a b p q i j h =
++    ap magnitude (ap (Functions.gcd a b *ℤ◌) (sym (gcd-pow i j)) ∙ h)
++
++gcd-invariant-back : (a b p q : ℤ) (i j : ℕ)
++    → Gcd.gcd (magnitude a) (magnitude b) * 2 ^ min i j ≡ Gcd.gcd (magnitude p) (magnitude q)
++    → Functions.gcd a b *ℤ Functions.pow (pos 2) (min_ℤ (pos i) (pos j)) ≡ Functions.gcd p q
++gcd-invariant-back a b p q i j h = ap (Functions.gcd a b *ℤ◌) (gcd-pow i j) ∙ ap pos h
++
++-- What the trailing zeros of a negative number are for.
++gcd-split_int : (c : ℤ) → IsInt c → c ≤ℤ pos 0 → c ≢ pos 0
++    → (m t : ℕ) × (magnitude c ≡ m * 2 ^ t) × (m % 2 ≡ 1) × (t < 32) × (trailing-zeros_int c ≡ pos t)
++      × (shift-right_int c (trailing-zeros_int c) ≡ negative m)
++gcd-split_int c fits low nonzero =
++    let (m, t, same, odd, below, zeros, shift) = gcd-right_int (magnitude c) (omega integers) (omega integers) in
++    let back = gcd-negative c low in
++    (m, t, same, odd, below, ap trailing-zeros_int back ∙ zeros,
++      ap (λ c. shift-right_int c (trailing-zeros_int c)) back ∙ shift)
++
++gcd-split-odd_int : (c : ℤ) → IsInt c → c ≤ℤ pos 0 → c ≢ pos 0
++    → shift-right_int c (trailing-zeros_int c) %ℤ pos 2 ≢ pos 0
++gcd-split-odd_int c fits low nonzero even =
++    let (m, t, same, odd, below, zeros, shift) = gcd-split_int c fits low nonzero in
++    gcd-odd m odd (ap (◌%ℤ pos 2) (sym shift) ∙ even)
++
++gcd-choice-low_int : (p c : ℤ) → IsInt p
++    → ((pos 0 <ℤ p) × (c ≡ wrap_int (neg_ℤ p))) ⊎ ((p ≤ℤ pos 0) × (c ≡ p))
++    → (c ≤ℤ pos 0) × (magnitude c ≡ magnitude p)
++gcd-choice-low_int p c fits h =
++    let same = gcd-choice_int p c fits h in
++    (omega (integers, same), ap magnitude same ∙ gcd-magnitude _)
++
++gcd-entry_int : (p q c d : ℤ) → IsInt c → IsInt d → c ≢ pos 0 → d ≢ pos 0
++    → (c ≤ℤ pos 0) × (magnitude c ≡ magnitude p)
++    → (d ≤ℤ pos 0) × (magnitude d ≡ magnitude q)
++    → Functions.gcd (shift-right_int c (trailing-zeros_int c)) (shift-right_int d (trailing-zeros_int d))
++        *ℤ Functions.pow (pos 2) (min_ℤ (trailing-zeros_int c) (trailing-zeros_int d))
++      ≡ Functions.gcd p q
++gcd-entry_int p q c d fits_c fits_d nonzero_c nonzero_d (low_c, same_c) (low_d, same_d) =
++    let (m, i, split_c, odd_c, below_c, zeros_c, shift_c) = gcd-split_int c fits_c low_c nonzero_c in
++    let (n, j, split_d, odd_d, below_d, zeros_d, shift_d) = gcd-split_int d fits_d low_d nonzero_d in
++    (λ k. Functions.gcd (shift_c k) (shift_d k) *ℤ Functions.pow (pos 2) (min_ℤ (zeros_c k) (zeros_d k)))
++    ∙ gcd-invariant-back (negative m) (negative n) p q i j
++        (ap (◌* 2 ^ min i j) (ap₂ Gcd.gcd (gcd-magnitude m) (gcd-magnitude n))
++          ∙ sym (gcd-twos i j m n odd_c odd_d)
++          ∙ ap₂ Gcd.gcd (sym split_c ∙ same_c) (sym split_d ∙ same_d))
++
++-- The negated distance of two negative numbers.
++gcd-delta_int : (a b c : ℤ) → IsInt a → IsInt b → a <ℤ pos 0 → b <ℤ pos 0 
++    → ((pos 0 <ℤ wrap_int (a -ℤ b)) × (c ≡ wrap_int (neg_ℤ (wrap_int (a -ℤ b)))))
++      ⊎ ((wrap_int (a -ℤ b) ≤ℤ pos 0) × (c ≡ wrap_int (a -ℤ b)))
++    → (c ≤ℤ pos 0)
++      × (magnitude c ≡ (magnitude a - magnitude b) + (magnitude b - magnitude a))
++gcd-delta_int a b c fits_a fits_b low_a low_b h =
++    let same : wrap_int (a -ℤ b) ≡ a -ℤ b =
++      wrap_int-id (a -ℤ b) (record { to_max = omega integers; from_min = omega integers }) in
++    let fits : IsInt (wrap_int (a -ℤ b)) = IsInt-wrap (a -ℤ b) in
++    let (low, size) = gcd-choice-low_int (wrap_int (a -ℤ b)) c fits h in
++    (low, size ∙ ap magnitude same ∙ omega integers)
++
++gcd-delta-nonzero : (a b c : ℤ) → a <ℤ pos 0 → b <ℤ pos 0 → a ≢ b
++    → magnitude c ≡ (magnitude a - magnitude b) + (magnitude b - magnitude a)
++    → c ≢ pos 0
++gcd-delta-nonzero a b c low_a low_b differ size = omega integers
++
++gcd-step_int : (p q a b c k : ℤ) → a <ℤ pos 0 → b <ℤ pos 0
++    → a %ℤ pos 2 ≢ pos 0 → b %ℤ pos 2 ≢ pos 0
++    → a ≢ b → IsInt c → c ≤ℤ pos 0
++    → magnitude c ≡ (magnitude a - magnitude b) + (magnitude b - magnitude a)
++    → Functions.gcd a b *ℤ k ≡ Functions.gcd p q
++    → Functions.gcd (shift-right_int c (trailing-zeros_int c)) (max_ℤ a b) *ℤ k
++      ≡ Functions.gcd p q
++gcd-step_int p q a b c k low_a low_b odd_a odd_b differ fits low size invariant =
++    let (m, t, split, odd, below, zeros, shift) = gcd-split_int c fits low (gcd-delta-nonzero a b c low_a low_b differ size) in
++    ap (λ g. pos g *ℤ k)
++      (ap₂ Gcd.gcd (ap magnitude shift ∙ gcd-magnitude m) (gcd-max a b low_a low_b)
++        ∙ gcd-round (magnitude a) (magnitude b) m t (gcd-parity a odd_a) (gcd-parity b odd_b) (sym size ∙ split))
++    ∙ invariant
++
++-- What the loop leaves behind.
++abbrev gcd-of : ℤ → ℤ → ℕ
++gcd-of p q = Gcd.gcd (magnitude p) (magnitude q)
++
++gcd-positive : (p q c : ℤ) → c ≢ pos 0 → magnitude c ≡ magnitude p → 0 < gcd-of p q
++gcd-positive p q c nonzero same = pos_of_dvd_of_pos (Gcd.gcd-dvd_left _ _) (omega integers)
++
++gcd-small : (p q c : ℤ) → c ≢ pos 0 → magnitude c ≡ magnitude p → gcd-of p q ≤ magnitude p
++gcd-small p q c nonzero same = le_of_dvd (omega integers) (Gcd.gcd-dvd_left _ _)
++
++gcd-size_int : (p : ℤ) → IsInt p → magnitude p ≤ 2147483648
++gcd-size_int p fits = omega integers
++
++gcd-result_int : (p q c d a b : ℤ) → IsInt p → IsInt c → IsInt d
++    → (c ≤ℤ pos 0) × (magnitude c ≡ magnitude p)
++    → (d ≤ℤ pos 0) × (magnitude d ≡ magnitude q)
++    → c ≢ pos 0 → d ≢ pos 0 → a <ℤ pos 0
++    → Functions.gcd a b *ℤ Functions.pow (pos 2) (min_ℤ (trailing-zeros_int c) (trailing-zeros_int d)) ≡ Functions.gcd p q
++    → a ≡ b
++    → shift-left_int a (min_ℤ (trailing-zeros_int c) (trailing-zeros_int d)) ≡ negative (gcd-of p q)
++gcd-result_int p q c d a b fits_p fits_c fits_d (low_c, same_c) (low_d, same_d) nonzero_c nonzero_d low_a invariant same =
++    let (m, i, split_c, odd_c, below_c, zeros_c, shift_c) = gcd-split_int c fits_c low_c nonzero_c in
++    let (n, j, split_d, odd_d, below_d, zeros_d, shift_d) = gcd-split_int d fits_d low_d nonzero_d in
++    let natural : Gcd.gcd (magnitude a) (magnitude b) * 2 ^ min i j ≡ gcd-of p q =
++      gcd-invariant a b p q i j
++        (ap (λ e. Functions.gcd a b *ℤ Functions.pow (pos 2) e) (λ k. min_ℤ (sym zeros_c k) (sym zeros_d k)) ∙ invariant) in
++    let one : magnitude a ≡ Gcd.gcd (magnitude a) (magnitude b) =
++      sym (gcd-self (magnitude a)) ∙ ap (λ b. Gcd.gcd (magnitude a) (magnitude b)) same in
++    (λ k. shift-left_int (gcd-negative a (omega integers) k) (min_ℤ (zeros_c k) (zeros_d k)))
++    ∙ gcd-left_int (magnitude a) i j (gcd-of p q) below_c (ap (◌* 2 ^ min i j) one ∙ natural)
++        (omega (gcd-small p q c nonzero_c same_c, gcd-size_int p fits_p))
++
++gcd-negate_int : (r : ℤ) (g : ℕ) → r ≡ negative g → g ≤ 2147483648 → r ≢ negsuc 2147483647
++    → wrap_int (neg_ℤ r) ≡ pos g
++gcd-negate_int r g same small differ =
++    wrap_int-id (neg_ℤ r) (record { to_max = omega integers; from_min = omega integers }) ∙ omega integers
++
++-- ── The same for long
++
++gcd-choice_long : (p c : ℤ) → IsLong p
++    → ((pos 0 <ℤ p) × (c ≡ wrap_long (neg_ℤ p))) ⊎ ((p ≤ℤ pos 0) × (c ≡ p))
++    → c ≡ negative (magnitude p)
++gcd-choice_long p c fits (inl (positive, same)) =
++    same ∙ wrap_long-id (neg_ℤ p) (record { to_max = omega integers; from_min = omega integers }) ∙ omega integers
++gcd-choice_long p c fits (inr (low, same)) = same ∙ gcd-negative p low
++
++gcd-unsigned_long : (n : ℕ) → 0 < n → n ≤ 9223372036854775808 → unsigned_long (negative n) ≡ 2 ^ 64 - n
++unfolding unsigned_long
++gcd-unsigned_long zero positive small = absurd omega
++gcd-unsigned_long (suc n) positive small = omega (mod-eq_of_lt {n = n} {m = 18446744073709551616} omega)
++
++gcd-trailing_long : (n : ℕ) → 0 < n → n ≤ 9223372036854775808
++    → trailing-zeros_long (negative n) ≡ pos (trailing-zeros 64 (2 ^ 64 - n))
++gcd-trailing_long n positive small = ap (λ u. pos (trailing-zeros 64 u)) (gcd-unsigned_long n positive small)
++
++gcd-right_long : (n : ℕ) → 0 < n → n ≤ 9223372036854775808
++    → (m t : ℕ) × (n ≡ m * 2 ^ t) × (m % 2 ≡ 1) × (t < 64) × (trailing-zeros_long (negative n) ≡ pos t)
++      × (shift-right_long (negative n) (trailing-zeros_long (negative n)) ≡ negative m)
++gcd-right_long n positive small =
++    let (m, same, odd, below, shift) = gcd-shift 64 n positive omega in
++    let t = trailing-zeros 64 (2 ^ 64 - n) in
++    let zeros = gcd-trailing_long n positive small in
++    (m, t, same, odd, below, zeros,
++      ap (shift-right_long (negative n)) zeros
++      ∙ ap (λ e. floor_div (negative n) (2 ^ e)) (mod-eq_of_lt below)
++      ∙ shift)
++
++gcd-left_long : (m i j g : ℕ) → i < 64 → m * 2 ^ min i j ≡ g → g ≤ 9223372036854775808
++    → shift-left_long (negative m) (min_ℤ (pos i) (pos j)) ≡ negative g
++gcd-left_long m i j g below same small =
++    ap (shift-left_long (negative m)) (gcd-min i j)
++    ∙ ap (λ e. wrap_long (negative m *ℤ pos (2 ^ e))) (mod-eq_of_lt {n = min i j} {m = 64} omega)
++    ∙ ap wrap_long {y = negative g} (gcd-negative-mul m (2 ^ min i j) ∙ ap negative same)
++    ∙ wrap_long-id (negative g) (record { to_max = omega integers; from_min = omega integers })
++
++gcd-split_long : (c : ℤ) → IsLong c → c ≤ℤ pos 0 → c ≢ pos 0
++    → (m t : ℕ) × (magnitude c ≡ m * 2 ^ t) × (m % 2 ≡ 1) × (t < 64) × (trailing-zeros_long c ≡ pos t)
++      × (shift-right_long c (trailing-zeros_long c) ≡ negative m)
++gcd-split_long c fits low nonzero =
++    let (m, t, same, odd, below, zeros, shift) = gcd-right_long (magnitude c) (omega integers) (omega integers) in
++    let back = gcd-negative c low in
++    (m, t, same, odd, below, ap trailing-zeros_long back ∙ zeros,
++      ap (λ c. shift-right_long c (trailing-zeros_long c)) back ∙ shift)
++
++gcd-split-odd_long : (c : ℤ) → IsLong c → c ≤ℤ pos 0 → c ≢ pos 0
++    → shift-right_long c (trailing-zeros_long c) %ℤ pos 2 ≢ pos 0
++gcd-split-odd_long c fits low nonzero even =
++    let (m, t, same, odd, below, zeros, shift) = gcd-split_long c fits low nonzero in
++    gcd-odd m odd (ap (◌%ℤ pos 2) (sym shift) ∙ even)
++
++gcd-choice-low_long : (p c : ℤ) → IsLong p
++    → ((pos 0 <ℤ p) × (c ≡ wrap_long (neg_ℤ p))) ⊎ ((p ≤ℤ pos 0) × (c ≡ p))
++    → (c ≤ℤ pos 0) × (magnitude c ≡ magnitude p)
++gcd-choice-low_long p c fits h =
++    let same = gcd-choice_long p c fits h in
++    (omega (integers, same), ap magnitude same ∙ gcd-magnitude _)
++
++gcd-entry_long : (p q c d : ℤ) → IsLong c → IsLong d → c ≢ pos 0 → d ≢ pos 0
++    → (c ≤ℤ pos 0) × (magnitude c ≡ magnitude p)
++    → (d ≤ℤ pos 0) × (magnitude d ≡ magnitude q)
++    → Functions.gcd (shift-right_long c (trailing-zeros_long c)) (shift-right_long d (trailing-zeros_long d))
++        *ℤ Functions.pow (pos 2) (min_ℤ (trailing-zeros_long c) (trailing-zeros_long d))
++      ≡ Functions.gcd p q
++gcd-entry_long p q c d fits_c fits_d nonzero_c nonzero_d (low_c, same_c) (low_d, same_d) =
++    let (m, i, split_c, odd_c, below_c, zeros_c, shift_c) = gcd-split_long c fits_c low_c nonzero_c in
++    let (n, j, split_d, odd_d, below_d, zeros_d, shift_d) = gcd-split_long d fits_d low_d nonzero_d in
++    (λ k. Functions.gcd (shift_c k) (shift_d k) *ℤ Functions.pow (pos 2) (min_ℤ (zeros_c k) (zeros_d k)))
++    ∙ gcd-invariant-back (negative m) (negative n) p q i j
++        (ap (◌* 2 ^ min i j) (ap₂ Gcd.gcd (gcd-magnitude m) (gcd-magnitude n))
++          ∙ sym (gcd-twos i j m n odd_c odd_d)
++          ∙ ap₂ Gcd.gcd (sym split_c ∙ same_c) (sym split_d ∙ same_d))
++
++gcd-delta_long : (a b c : ℤ) → IsLong a → IsLong b → a <ℤ pos 0 → b <ℤ pos 0 
++    → ((pos 0 <ℤ wrap_long (a -ℤ b)) × (c ≡ wrap_long (neg_ℤ (wrap_long (a -ℤ b)))))
++      ⊎ ((wrap_long (a -ℤ b) ≤ℤ pos 0) × (c ≡ wrap_long (a -ℤ b)))
++    → (c ≤ℤ pos 0)
++      × (magnitude c ≡ (magnitude a - magnitude b) + (magnitude b - magnitude a))
++gcd-delta_long a b c fits_a fits_b low_a low_b h =
++    let same : wrap_long (a -ℤ b) ≡ a -ℤ b =
++      wrap_long-id (a -ℤ b) (record { to_max = omega integers; from_min = omega integers }) in
++    let fits : IsLong (wrap_long (a -ℤ b)) = IsLong-wrap (a -ℤ b) in
++    let (low, size) = gcd-choice-low_long (wrap_long (a -ℤ b)) c fits h in
++    (low, size ∙ ap magnitude same ∙ omega integers)
++
++gcd-step_long : (p q a b c k : ℤ) → a <ℤ pos 0 → b <ℤ pos 0
++    → a %ℤ pos 2 ≢ pos 0 → b %ℤ pos 2 ≢ pos 0
++    → a ≢ b → IsLong c → c ≤ℤ pos 0
++    → magnitude c ≡ (magnitude a - magnitude b) + (magnitude b - magnitude a)
++    → Functions.gcd a b *ℤ k ≡ Functions.gcd p q
++    → Functions.gcd (shift-right_long c (trailing-zeros_long c)) (max_ℤ a b) *ℤ k
++      ≡ Functions.gcd p q
++gcd-step_long p q a b c k low_a low_b odd_a odd_b differ fits low size invariant =
++    let (m, t, split, odd, below, zeros, shift) = gcd-split_long c fits low (gcd-delta-nonzero a b c low_a low_b differ size) in
++    ap (λ g. pos g *ℤ k)
++      (ap₂ Gcd.gcd (ap magnitude shift ∙ gcd-magnitude m) (gcd-max a b low_a low_b)
++        ∙ gcd-round (magnitude a) (magnitude b) m t (gcd-parity a odd_a) (gcd-parity b odd_b) (sym size ∙ split))
++    ∙ invariant
++
++gcd-size_long : (p : ℤ) → IsLong p → magnitude p ≤ 9223372036854775808
++gcd-size_long p fits = omega integers
++
++gcd-result_long : (p q c d a b : ℤ) → IsLong p → IsLong c → IsLong d
++    → (c ≤ℤ pos 0) × (magnitude c ≡ magnitude p)
++    → (d ≤ℤ pos 0) × (magnitude d ≡ magnitude q)
++    → c ≢ pos 0 → d ≢ pos 0 → a <ℤ pos 0
++    → Functions.gcd a b *ℤ Functions.pow (pos 2) (min_ℤ (trailing-zeros_long c) (trailing-zeros_long d)) ≡ Functions.gcd p q
++    → a ≡ b
++    → shift-left_long a (min_ℤ (trailing-zeros_long c) (trailing-zeros_long d)) ≡ negative (gcd-of p q)
++gcd-result_long p q c d a b fits_p fits_c fits_d (low_c, same_c) (low_d, same_d) nonzero_c nonzero_d low_a invariant same =
++    let (m, i, split_c, odd_c, below_c, zeros_c, shift_c) = gcd-split_long c fits_c low_c nonzero_c in
++    let (n, j, split_d, odd_d, below_d, zeros_d, shift_d) = gcd-split_long d fits_d low_d nonzero_d in
++    let natural : Gcd.gcd (magnitude a) (magnitude b) * 2 ^ min i j ≡ gcd-of p q =
++      gcd-invariant a b p q i j
++        (ap (λ e. Functions.gcd a b *ℤ Functions.pow (pos 2) e) (λ k. min_ℤ (sym zeros_c k) (sym zeros_d k)) ∙ invariant) in
++    let one : magnitude a ≡ Gcd.gcd (magnitude a) (magnitude b) =
++      sym (gcd-self (magnitude a)) ∙ ap (λ b. Gcd.gcd (magnitude a) (magnitude b)) same in
++    (λ k. shift-left_long (gcd-negative a (omega integers) k) (min_ℤ (zeros_c k) (zeros_d k)))
++    ∙ gcd-left_long (magnitude a) i j (gcd-of p q) below_c (ap (◌* 2 ^ min i j) one ∙ natural)
++        (omega (gcd-small p q c nonzero_c same_c, gcd-size_long p fits_p))
++
++gcd-negate_long : (r : ℤ) (g : ℕ) → r ≡ negative g → g ≤ 9223372036854775808 → r ≢ negsuc 9223372036854775807
++    → wrap_long (neg_ℤ r) ≡ pos g
++gcd-negate_long r g same small differ =
++    wrap_long-id (neg_ℤ r) (record { to_max = omega integers; from_min = omega integers }) ∙ omega integers
++
++gcd-same_long : (a b : ℤ) → IsLong a → IsLong b → a <ℤ pos 0 → b <ℤ pos 0 → wrap_long (a -ℤ b) ≡ pos 0 → a ≡ b
++gcd-same_long a b fits_a fits_b low_a low_b h =
++    let same : a -ℤ b ≡ pos 0 =
++      sym (wrap_long-id (a -ℤ b) (record { to_max = omega integers; from_min = omega integers })) ∙ h in
++    omega (integers, same)
++
++gcd-differ_long : (a b : ℤ) → wrap_long (a -ℤ b) ≢ pos 0 → a ≢ b
++gcd-differ_long a b h same = h (ap (λ b. wrap_long (a -ℤ b)) (sym same) ∙ ap wrap_long {y = pos 0} (omega integers)
++    ∙ wrap_long-id (pos 0) (record { to_max = omega; from_min = omega }))
++
++gcd-greatest : (p q d : ℤ) → pos 0 <ℤ d → p %ℤ d ≡ pos 0 → q %ℤ d ≡ pos 0 → 0 < gcd-of p q → d ≤ℤ pos (gcd-of p q)
++gcd-greatest p q d positive left right some =
++    omega (integers, le_of_dvd some (Gcd.dvd-gcd (magnitude d) _ _ (gcd-divides p d left) (gcd-divides q d right)))
++
++-- The gcd is out of range only if both numbers are the least one.
++gcd-no-overflow_int : (p q c d : ℤ) → IsInt p → IsInt q → c ≢ pos 0 → d ≢ pos 0
++    → magnitude c ≡ magnitude p → magnitude d ≡ magnitude q
++    → negative (gcd-of p q) ≡ negsuc 2147483647
++    → (((p ≢ pos 0) × (p ≢ negsuc 2147483647)) ⊎ ((q ≢ pos 0) × (q ≢ negsuc 2147483647))) ⊎ ((p ≡ pos 0) × (q ≡ pos 0))
++    → ⊥
++gcd-no-overflow_int p q c d fits_p fits_q nonzero_c nonzero_d same_c same_d value cases =
++    let size : gcd-of p q ≡ 2147483648 = omega (integers, value) in
++    let low_p : gcd-of p q ≤ magnitude p = le_of_dvd (omega integers) (Gcd.gcd-dvd_left _ _) in
++    let low_q : gcd-of p q ≤ magnitude q = le_of_dvd (omega integers) (Gcd.gcd-dvd_right _ _) in
++    omega integers
++
++gcd-overflow_int : (p q c d : ℤ) → c ≢ pos 0 → d ≢ pos 0
++    → magnitude c ≡ magnitude p → magnitude d ≡ magnitude q
++    → (p ≡ pos 0) ⊎ (p ≡ negsuc 2147483647) → (q ≡ pos 0) ⊎ (q ≡ negsuc 2147483647)
++    → negative (gcd-of p q) ≡ negsuc 2147483647
++gcd-overflow_int p q c d nonzero_c nonzero_d same_c same_d least_p least_q =
++    let p_size : magnitude p ≡ 2147483648 = omega integers in
++    let q_size : magnitude q ≡ 2147483648 = omega integers in
++    ap negative (ap₂ Gcd.gcd p_size q_size ∙ gcd-self 2147483648)
++
++gcd-no-overflow_long : (p q c d : ℤ) → IsLong p → IsLong q → c ≢ pos 0 → d ≢ pos 0
++    → magnitude c ≡ magnitude p → magnitude d ≡ magnitude q
++    → negative (gcd-of p q) ≡ negsuc 9223372036854775807
++    → (((p ≢ pos 0) × (p ≢ negsuc 9223372036854775807)) ⊎ ((q ≢ pos 0) × (q ≢ negsuc 9223372036854775807))) ⊎ ((p ≡ pos 0) × (q ≡ pos 0))
++    → ⊥
++gcd-no-overflow_long p q c d fits_p fits_q nonzero_c nonzero_d same_c same_d value cases =
++    let size : gcd-of p q ≡ 9223372036854775808 = omega (integers, value) in
++    let low_p : gcd-of p q ≤ magnitude p = le_of_dvd (omega integers) (Gcd.gcd-dvd_left _ _) in
++    let low_q : gcd-of p q ≤ magnitude q = le_of_dvd (omega integers) (Gcd.gcd-dvd_right _ _) in
++    omega integers
++
++gcd-overflow_long : (p q c d : ℤ) → c ≢ pos 0 → d ≢ pos 0
++    → magnitude c ≡ magnitude p → magnitude d ≡ magnitude q
++    → (p ≡ pos 0) ⊎ (p ≡ negsuc 9223372036854775807) → (q ≡ pos 0) ⊎ (q ≡ negsuc 9223372036854775807)
++    → negative (gcd-of p q) ≡ negsuc 9223372036854775807
++gcd-overflow_long p q c d nonzero_c nonzero_d same_c same_d least_p least_q =
++    let p_size : magnitude p ≡ 9223372036854775808 = omega integers in
++    let q_size : magnitude q ≡ 9223372036854775808 = omega integers in
++    ap negative (ap₂ Gcd.gcd p_size q_size ∙ gcd-self 9223372036854775808)
++
++-- ── The obligations
++
++pub gcd_int_int_post_1 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≡ (pos 0)))
++    → (h13 : (choice_1 ≢ (negsuc 2147483647)))
++    → (h14 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → ((wrap_int (neg_ℤ choice_1)) ≡ (Functions.gcd p_0 q_0))
++gcd_int_int_post_1 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 h14 =
++    let (low_0, size_0) = (gcd-choice-low_int p_0 choice_0 h2 h8) in
++    let (low_1, size_1) = (gcd-choice-low_int q_0 choice_1 h4 h11) in
++    let whole : magnitude choice_1 ≡ gcd-of p_0 q_0 =
++      sym (gcd-zero-left _) ∙ ap₂ Gcd.gcd (sym (ap magnitude h12) ∙ size_0) size_1 in
++    gcd-negate_int choice_1 _ (gcd-negative choice_1 low_1 ∙ ap negative whole)
++      (omega (gcd-size_int choice_1 h10, whole)) h13
++
++pub gcd_int_int_post_8 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≡ (pos 0)))
++    → (h14 : (choice_0 ≢ (negsuc 2147483647)))
++    → (h15 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → ((wrap_int (neg_ℤ choice_0)) ≡ (Functions.gcd p_0 q_0))
++gcd_int_int_post_8 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 h14 h15 =
++    let (low_0, size_0) = (gcd-choice-low_int p_0 choice_0 h2 h8) in
++    let (low_1, size_1) = (gcd-choice-low_int q_0 choice_1 h4 h11) in
++    let whole : magnitude choice_0 ≡ gcd-of p_0 q_0 =
++      sym (gcd-zero-left _) ∙ gcd-comm 0 _ ∙ ap₂ Gcd.gcd size_0 (sym (ap magnitude h13) ∙ size_1) in
++    gcd-negate_int choice_0 _ (gcd-negative choice_0 low_0 ∙ ap negative whole)
++      (omega (gcd-size_int choice_0 h7, whole)) h14
++
++pub gcd_int_int_loop1_entry_3 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (((shift-right_int choice_0 (trailing-zeros_int choice_0)) %ℤ (pos 2)) ≢ (pos 0))
++gcd_int_int_loop1_entry_3 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 =
++    gcd-split-odd_int choice_0 h7 (gcd-choice-low_int p_0 choice_0 h2 h8).0 h12
++
++pub gcd_int_int_loop1_entry_4 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (((shift-right_int choice_1 (trailing-zeros_int choice_1)) %ℤ (pos 2)) ≢ (pos 0))
++gcd_int_int_loop1_entry_4 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 =
++    gcd-split-odd_int choice_1 h10 (gcd-choice-low_int q_0 choice_1 h4 h11).0 h13
++
++pub gcd_int_int_loop1_entry_5 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (((Functions.gcd (shift-right_int choice_0 (trailing-zeros_int choice_0)) (shift-right_int choice_1 (trailing-zeros_int choice_1))) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0))
++gcd_int_int_loop1_entry_5 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 =
++    gcd-entry_int p_0 q_0 choice_0 choice_1 h7 h10 h12 h13 (gcd-choice-low_int p_0 choice_0 h2 h8)
++      (gcd-choice-low_int q_0 choice_1 h4 h11)
++
++pub gcd_int_int_loop1_step_3 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≢ b_0))
++    → (choice_2 : ℤ)
++    → (h25 : (IsInt choice_2))
++    → (h26 : ((((pos 0) <ℤ (wrap_int (a_0 -ℤ b_0))) × (choice_2 ≡ (wrap_int (neg_ℤ (wrap_int (a_0 -ℤ b_0)))))) ⊎ (((wrap_int (a_0 -ℤ b_0)) ≤ℤ (pos 0)) × (choice_2 ≡ (wrap_int (a_0 -ℤ b_0))))))
++    → (((shift-right_int choice_2 (trailing-zeros_int choice_2)) %ℤ (pos 2)) ≢ (pos 0))
++gcd_int_int_loop1_step_3 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 choice_2 h25 h26 =
++    let (low, size) = gcd-delta_int a_0 b_0 choice_2 h17 h15 h18 h19 h26 in
++    gcd-split-odd_int choice_2 h25 low (gcd-delta-nonzero a_0 b_0 choice_2 h18 h19 h23 size)
++
++pub gcd_int_int_loop1_step_5 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≢ b_0))
++    → (choice_2 : ℤ)
++    → (h25 : (IsInt choice_2))
++    → (h26 : ((((pos 0) <ℤ (wrap_int (a_0 -ℤ b_0))) × (choice_2 ≡ (wrap_int (neg_ℤ (wrap_int (a_0 -ℤ b_0)))))) ⊎ (((wrap_int (a_0 -ℤ b_0)) ≤ℤ (pos 0)) × (choice_2 ≡ (wrap_int (a_0 -ℤ b_0))))))
++    → (((Functions.gcd (shift-right_int choice_2 (trailing-zeros_int choice_2)) (max_ℤ a_0 b_0)) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0))
++gcd_int_int_loop1_step_5 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 choice_2 h25 h26 =
++    let (low, size) = gcd-delta_int a_0 b_0 choice_2 h17 h15 h18 h19 h26 in
++    gcd-step_int p_0 q_0 a_0 b_0 choice_2 _ h18 h19 h20 h21 h23 h25 low size h22
++
++pub gcd_int_int_throw_3 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≡ b_0))
++    → (h24 : ((shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))) ≡ (negsuc 2147483647)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → ⊥
++gcd_int_int_throw_3 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 =
++    let value : negative (gcd-of p_0 q_0) ≡ negsuc 2147483647 =
++      sym (gcd-result_int p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_int p_0 choice_0 h2 h8)
++        (gcd-choice-low_int q_0 choice_1 h4 h11) h12 h13 h18 h22 h23) ∙ h24 in
++    gcd-no-overflow_int p_0 q_0 choice_0 choice_1 h2 h4 h12 h13 (gcd-choice-low_int p_0 choice_0 h2 h8).1
++      (gcd-choice-low_int q_0 choice_1 h4 h11).1 value h25
++
++pub gcd_int_int_post_15 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≡ b_0))
++    → (h24 : ((shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))) ≢ (negsuc 2147483647)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → ((wrap_int (neg_ℤ (shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))))) ≡ (Functions.gcd p_0 q_0))
++gcd_int_int_post_15 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 =
++    let value = gcd-negate_int _ (gcd-of p_0 q_0) (gcd-result_int p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_int p_0 choice_0 h2 h8)
++        (gcd-choice-low_int q_0 choice_1 h4 h11) h12 h13 h18 h22 h23)
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_int p_0 choice_0 h2 h8).1, gcd-size_int p_0 h2)) h24 in
++    value
++
++pub gcd_int_int_post_17 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≡ b_0))
++    → (h24 : ((shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))) ≢ (negsuc 2147483647)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → (h26 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → ((pos 0) <ℤ (wrap_int (neg_ℤ (shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))))))
++gcd_int_int_post_17 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    let value = gcd-negate_int _ (gcd-of p_0 q_0) (gcd-result_int p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_int p_0 choice_0 h2 h8)
++        (gcd-choice-low_int q_0 choice_1 h4 h11) h12 h13 h18 h22 h23)
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_int p_0 choice_0 h2 h8).1, gcd-size_int p_0 h2)) h24 in
++    rw value (omega (integers, gcd-positive p_0 q_0 choice_0 h12 (gcd-choice-low_int p_0 choice_0 h2 h8).1))
++
++pub gcd_int_int_post_18 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≡ b_0))
++    → (h24 : ((shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))) ≢ (negsuc 2147483647)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → (h26 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → ((p_0 %ℤ (wrap_int (neg_ℤ (shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))))) ≡ (pos 0))
++gcd_int_int_post_18 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    let value = gcd-negate_int _ (gcd-of p_0 q_0) (gcd-result_int p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_int p_0 choice_0 h2 h8)
++        (gcd-choice-low_int q_0 choice_1 h4 h11) h12 h13 h18 h22 h23)
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_int p_0 choice_0 h2 h8).1, gcd-size_int p_0 h2)) h24 in
++    rw value (gcd-remainder p_0 _ (Gcd.gcd-dvd_left _ _))
++
++pub gcd_int_int_post_19 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≡ b_0))
++    → (h24 : ((shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))) ≢ (negsuc 2147483647)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → (h26 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → ((q_0 %ℤ (wrap_int (neg_ℤ (shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))))) ≡ (pos 0))
++gcd_int_int_post_19 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    let value = gcd-negate_int _ (gcd-of p_0 q_0) (gcd-result_int p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_int p_0 choice_0 h2 h8)
++        (gcd-choice-low_int q_0 choice_1 h4 h11) h12 h13 h18 h22 h23)
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_int p_0 choice_0 h2 h8).1, gcd-size_int p_0 h2)) h24 in
++    rw value (gcd-remainder q_0 _ (Gcd.gcd-dvd_right _ _))
++
++pub gcd_int_int_post_20 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≡ b_0))
++    → (h24 : ((shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))) ≢ (negsuc 2147483647)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → (h26 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → (d_2 : ℤ)
++    → (h28 : (IsInt d_2))
++    → (h29 : ((pos 0) <ℤ d_2))
++    → (h30 : ((p_0 %ℤ d_2) ≡ (pos 0)))
++    → (h31 : ((q_0 %ℤ d_2) ≡ (pos 0)))
++    → (d_2 ≤ℤ (wrap_int (neg_ℤ (shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))))))
++gcd_int_int_post_20 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 d_2 h28 h29 h30 h31 =
++    let value = gcd-negate_int _ (gcd-of p_0 q_0) (gcd-result_int p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_int p_0 choice_0 h2 h8)
++        (gcd-choice-low_int q_0 choice_1 h4 h11) h12 h13 h18 h22 h23)
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_int p_0 choice_0 h2 h8).1, gcd-size_int p_0 h2)) h24 in
++    rw value
++      (gcd-greatest p_0 q_0 d_2 h29 h30 h31 (gcd-positive p_0 q_0 choice_0 h12 (gcd-choice-low_int p_0 choice_0 h2 h8).1))
++
++pub gcd_int_int_post_21 :
++    (p_0 : ℤ)
++    → (h2 : (IsInt p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsInt q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 2147483647))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 2147483647)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsInt choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_int (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsInt choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_int (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsInt b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsInt a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : (a_0 ≡ b_0))
++    → (h24 : ((shift-left_int a_0 (min_ℤ (trailing-zeros_int choice_0) (trailing-zeros_int choice_1))) ≢ (negsuc 2147483647)))
++    → (h25 : ((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 2147483647))))
++    → (h26 : ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 2147483647))))
++    → (h27 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → ⊥
++gcd_int_int_post_21 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 =
++    h24 (gcd-result_int p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_int p_0 choice_0 h2 h8)
++        (gcd-choice-low_int q_0 choice_1 h4 h11) h12 h13 h18 h22 h23
++      ∙ gcd-overflow_int p_0 q_0 choice_0 choice_1 h12 h13 (gcd-choice-low_int p_0 choice_0 h2 h8).1
++          (gcd-choice-low_int q_0 choice_1 h4 h11).1 h25 h26)
++
++pub gcd_long_long_post_1 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≡ (pos 0)))
++    → (h13 : (choice_1 ≢ (negsuc 9223372036854775807)))
++    → (h14 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → ((wrap_long (neg_ℤ choice_1)) ≡ (Functions.gcd p_0 q_0))
++gcd_long_long_post_1 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 h14 =
++    let (low_0, size_0) = (gcd-choice-low_long p_0 choice_0 h2 h8) in
++    let (low_1, size_1) = (gcd-choice-low_long q_0 choice_1 h4 h11) in
++    let whole : magnitude choice_1 ≡ gcd-of p_0 q_0 =
++      sym (gcd-zero-left _) ∙ ap₂ Gcd.gcd (sym (ap magnitude h12) ∙ size_0) size_1 in
++    gcd-negate_long choice_1 _ (gcd-negative choice_1 low_1 ∙ ap negative whole)
++      (omega (gcd-size_long choice_1 h10, whole)) h13
++
++pub gcd_long_long_post_8 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≡ (pos 0)))
++    → (h14 : (choice_0 ≢ (negsuc 9223372036854775807)))
++    → (h15 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → ((wrap_long (neg_ℤ choice_0)) ≡ (Functions.gcd p_0 q_0))
++gcd_long_long_post_8 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 h14 h15 =
++    let (low_0, size_0) = (gcd-choice-low_long p_0 choice_0 h2 h8) in
++    let (low_1, size_1) = (gcd-choice-low_long q_0 choice_1 h4 h11) in
++    let whole : magnitude choice_0 ≡ gcd-of p_0 q_0 =
++      sym (gcd-zero-left _) ∙ gcd-comm 0 _ ∙ ap₂ Gcd.gcd size_0 (sym (ap magnitude h13) ∙ size_1) in
++    gcd-negate_long choice_0 _ (gcd-negative choice_0 low_0 ∙ ap negative whole)
++      (omega (gcd-size_long choice_0 h7, whole)) h14
++
++pub gcd_long_long_loop1_entry_3 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (((shift-right_long choice_0 (trailing-zeros_long choice_0)) %ℤ (pos 2)) ≢ (pos 0))
++gcd_long_long_loop1_entry_3 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 =
++    gcd-split-odd_long choice_0 h7 (gcd-choice-low_long p_0 choice_0 h2 h8).0 h12
++
++pub gcd_long_long_loop1_entry_4 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (((shift-right_long choice_1 (trailing-zeros_long choice_1)) %ℤ (pos 2)) ≢ (pos 0))
++gcd_long_long_loop1_entry_4 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 =
++    gcd-split-odd_long choice_1 h10 (gcd-choice-low_long q_0 choice_1 h4 h11).0 h13
++
++pub gcd_long_long_loop1_entry_5 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (((Functions.gcd (shift-right_long choice_0 (trailing-zeros_long choice_0)) (shift-right_long choice_1 (trailing-zeros_long choice_1))) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0))
++gcd_long_long_loop1_entry_5 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 =
++    gcd-entry_long p_0 q_0 choice_0 choice_1 h7 h10 h12 h13 (gcd-choice-low_long p_0 choice_0 h2 h8)
++      (gcd-choice-low_long q_0 choice_1 h4 h11)
++
++pub gcd_long_long_throw_3 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≡ (pos 0)))
++    → (h24 : ((shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))) ≡ (negsuc 9223372036854775807)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → ⊥
++gcd_long_long_throw_3 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 =
++    let value : negative (gcd-of p_0 q_0) ≡ negsuc 9223372036854775807 =
++      sym (gcd-result_long p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_long p_0 choice_0 h2 h8)
++        (gcd-choice-low_long q_0 choice_1 h4 h11) h12 h13 h18 h22 (gcd-same_long a_0 b_0 h17 h15 h18 h19 h23)) ∙ h24 in
++    gcd-no-overflow_long p_0 q_0 choice_0 choice_1 h2 h4 h12 h13 (gcd-choice-low_long p_0 choice_0 h2 h8).1
++      (gcd-choice-low_long q_0 choice_1 h4 h11).1 value h25
++
++pub gcd_long_long_post_15 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≡ (pos 0)))
++    → (h24 : ((shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))) ≢ (negsuc 9223372036854775807)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → ((wrap_long (neg_ℤ (shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))))) ≡ (Functions.gcd p_0 q_0))
++gcd_long_long_post_15 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 =
++    let value = gcd-negate_long _ (gcd-of p_0 q_0) (gcd-result_long p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_long p_0 choice_0 h2 h8)
++        (gcd-choice-low_long q_0 choice_1 h4 h11) h12 h13 h18 h22 (gcd-same_long a_0 b_0 h17 h15 h18 h19 h23))
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_long p_0 choice_0 h2 h8).1, gcd-size_long p_0 h2)) h24 in
++    value
++
++pub gcd_long_long_post_17 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≡ (pos 0)))
++    → (h24 : ((shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))) ≢ (negsuc 9223372036854775807)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → (h26 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → ((pos 0) <ℤ (wrap_long (neg_ℤ (shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))))))
++gcd_long_long_post_17 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    let value = gcd-negate_long _ (gcd-of p_0 q_0) (gcd-result_long p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_long p_0 choice_0 h2 h8)
++        (gcd-choice-low_long q_0 choice_1 h4 h11) h12 h13 h18 h22 (gcd-same_long a_0 b_0 h17 h15 h18 h19 h23))
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_long p_0 choice_0 h2 h8).1, gcd-size_long p_0 h2)) h24 in
++    rw value (omega (integers, gcd-positive p_0 q_0 choice_0 h12 (gcd-choice-low_long p_0 choice_0 h2 h8).1))
++
++pub gcd_long_long_post_18 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≡ (pos 0)))
++    → (h24 : ((shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))) ≢ (negsuc 9223372036854775807)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → (h26 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → ((p_0 %ℤ (wrap_long (neg_ℤ (shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))))) ≡ (pos 0))
++gcd_long_long_post_18 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    let value = gcd-negate_long _ (gcd-of p_0 q_0) (gcd-result_long p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_long p_0 choice_0 h2 h8)
++        (gcd-choice-low_long q_0 choice_1 h4 h11) h12 h13 h18 h22 (gcd-same_long a_0 b_0 h17 h15 h18 h19 h23))
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_long p_0 choice_0 h2 h8).1, gcd-size_long p_0 h2)) h24 in
++    rw value (gcd-remainder p_0 _ (Gcd.gcd-dvd_left _ _))
++
++pub gcd_long_long_post_19 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≡ (pos 0)))
++    → (h24 : ((shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))) ≢ (negsuc 9223372036854775807)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → (h26 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → ((q_0 %ℤ (wrap_long (neg_ℤ (shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))))) ≡ (pos 0))
++gcd_long_long_post_19 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 =
++    let value = gcd-negate_long _ (gcd-of p_0 q_0) (gcd-result_long p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_long p_0 choice_0 h2 h8)
++        (gcd-choice-low_long q_0 choice_1 h4 h11) h12 h13 h18 h22 (gcd-same_long a_0 b_0 h17 h15 h18 h19 h23))
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_long p_0 choice_0 h2 h8).1, gcd-size_long p_0 h2)) h24 in
++    rw value (gcd-remainder q_0 _ (Gcd.gcd-dvd_right _ _))
++
++pub gcd_long_long_post_20 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≡ (pos 0)))
++    → (h24 : ((shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))) ≢ (negsuc 9223372036854775807)))
++    → (h25 : ((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))))
++    → (h26 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → (d_2 : ℤ)
++    → (h28 : (IsLong d_2))
++    → (h29 : ((pos 0) <ℤ d_2))
++    → (h30 : ((p_0 %ℤ d_2) ≡ (pos 0)))
++    → (h31 : ((q_0 %ℤ d_2) ≡ (pos 0)))
++    → (d_2 ≤ℤ (wrap_long (neg_ℤ (shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))))))
++gcd_long_long_post_20 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 d_2 h28 h29 h30 h31 =
++    let value = gcd-negate_long _ (gcd-of p_0 q_0) (gcd-result_long p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_long p_0 choice_0 h2 h8)
++        (gcd-choice-low_long q_0 choice_1 h4 h11) h12 h13 h18 h22 (gcd-same_long a_0 b_0 h17 h15 h18 h19 h23))
++        (omega (gcd-small p_0 q_0 choice_0 h12 (gcd-choice-low_long p_0 choice_0 h2 h8).1, gcd-size_long p_0 h2)) h24 in
++    rw value
++      (gcd-greatest p_0 q_0 d_2 h29 h30 h31 (gcd-positive p_0 q_0 choice_0 h12 (gcd-choice-low_long p_0 choice_0 h2 h8).1))
++
++pub gcd_long_long_post_21 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≡ (pos 0)))
++    → (h24 : ((shift-left_long a_0 (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1))) ≢ (negsuc 9223372036854775807)))
++    → (h25 : ((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))))
++    → (h26 : ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))))
++    → (h27 : ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))
++    → ⊥
++gcd_long_long_post_21 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 =
++    h24 (gcd-result_long p_0 q_0 choice_0 choice_1 a_0 b_0 h2 h7 h10 (gcd-choice-low_long p_0 choice_0 h2 h8)
++        (gcd-choice-low_long q_0 choice_1 h4 h11) h12 h13 h18 h22 (gcd-same_long a_0 b_0 h17 h15 h18 h19 h23)
++      ∙ gcd-overflow_long p_0 q_0 choice_0 choice_1 h12 h13 (gcd-choice-low_long p_0 choice_0 h2 h8).1
++          (gcd-choice-low_long q_0 choice_1 h4 h11).1 h25 h26)
++
++pub gcd_long_long_loop1_step_3 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≢ (pos 0)))
++    → (choice_2 : ℤ)
++    → (h25 : (IsLong choice_2))
++    → (h26 : ((((pos 0) <ℤ (wrap_long (a_0 -ℤ b_0))) × (choice_2 ≡ (wrap_long (neg_ℤ (wrap_long (a_0 -ℤ b_0)))))) ⊎ (((wrap_long (a_0 -ℤ b_0)) ≤ℤ (pos 0)) × (choice_2 ≡ (wrap_long (a_0 -ℤ b_0))))))
++    → (((shift-right_long choice_2 (trailing-zeros_long choice_2)) %ℤ (pos 2)) ≢ (pos 0))
++gcd_long_long_loop1_step_3 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 choice_2 h25 h26 =
++    let (low, size) = gcd-delta_long a_0 b_0 choice_2 h17 h15 h18 h19 h26 in
++    gcd-split-odd_long choice_2 h25 low (gcd-delta-nonzero a_0 b_0 choice_2 h18 h19 (gcd-differ_long a_0 b_0 h23) size)
++
++pub gcd_long_long_loop1_step_5 :
++    (p_0 : ℤ)
++    → (h2 : (IsLong p_0))
++    → (q_0 : ℤ)
++    → (h4 : (IsLong q_0))
++    → (h5 : (((((p_0 ≢ (pos 0)) × (p_0 ≢ (negsuc 9223372036854775807))) ⊎ ((q_0 ≢ (pos 0)) × (q_0 ≢ (negsuc 9223372036854775807)))) ⊎ ((p_0 ≡ (pos 0)) × (q_0 ≡ (pos 0)))) ⊎ (((p_0 ≡ (pos 0)) ⊎ (p_0 ≡ (negsuc 9223372036854775807))) × ((q_0 ≡ (pos 0)) ⊎ (q_0 ≡ (negsuc 9223372036854775807))) × ((p_0 ≢ (pos 0)) ⊎ (q_0 ≢ (pos 0))))))
++    → (choice_0 : ℤ)
++    → (h7 : (IsLong choice_0))
++    → (h8 : ((((pos 0) <ℤ p_0) × (choice_0 ≡ (wrap_long (neg_ℤ p_0)))) ⊎ ((p_0 ≤ℤ (pos 0)) × (choice_0 ≡ p_0))))
++    → (choice_1 : ℤ)
++    → (h10 : (IsLong choice_1))
++    → (h11 : ((((pos 0) <ℤ q_0) × (choice_1 ≡ (wrap_long (neg_ℤ q_0)))) ⊎ ((q_0 ≤ℤ (pos 0)) × (choice_1 ≡ q_0))))
++    → (h12 : (choice_0 ≢ (pos 0)))
++    → (h13 : (choice_1 ≢ (pos 0)))
++    → (b_0 : ℤ)
++    → (h15 : (IsLong b_0))
++    → (a_0 : ℤ)
++    → (h17 : (IsLong a_0))
++    → (h18 : (a_0 <ℤ (pos 0)))
++    → (h19 : (b_0 <ℤ (pos 0)))
++    → (h20 : ((a_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h21 : ((b_0 %ℤ (pos 2)) ≢ (pos 0)))
++    → (h22 : (((Functions.gcd a_0 b_0) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0)))
++    → (h23 : ((wrap_long (a_0 -ℤ b_0)) ≢ (pos 0)))
++    → (choice_2 : ℤ)
++    → (h25 : (IsLong choice_2))
++    → (h26 : ((((pos 0) <ℤ (wrap_long (a_0 -ℤ b_0))) × (choice_2 ≡ (wrap_long (neg_ℤ (wrap_long (a_0 -ℤ b_0)))))) ⊎ (((wrap_long (a_0 -ℤ b_0)) ≤ℤ (pos 0)) × (choice_2 ≡ (wrap_long (a_0 -ℤ b_0))))))
++    → (((Functions.gcd (shift-right_long choice_2 (trailing-zeros_long choice_2)) (max_ℤ a_0 b_0)) *ℤ (Functions.pow (pos 2) (min_ℤ (trailing-zeros_long choice_0) (trailing-zeros_long choice_1)))) ≡ (Functions.gcd p_0 q_0))
++gcd_long_long_loop1_step_5 p_0 h2 q_0 h4 h5 choice_0 h7 h8 choice_1 h10 h11 h12 h13 b_0 h15 a_0 h17 h18 h19 h20 h21 h22 h23 choice_2 h25 h26 =
++    let (low, size) = gcd-delta_long a_0 b_0 choice_2 h17 h15 h18 h19 h26 in
++    gcd-step_long p_0 q_0 a_0 b_0 choice_2 _ h18 h19 h20 h21 (gcd-differ_long a_0 b_0 h23) h25 low size h22
+diff --git a/commons-numbers-core/src/main/java/org/apache/commons/numbers/core/ArithmeticUtils.java b/commons-numbers-core/src/main/java/org/apache/commons/numbers/core/ArithmeticUtils.java
+index bb1b3438..5e7e6a19 100644
+--- a/commons-numbers-core/src/main/java/org/apache/commons/numbers/core/ArithmeticUtils.java
++++ b/commons-numbers-core/src/main/java/org/apache/commons/numbers/core/ArithmeticUtils.java
+@@ -64,6 +64,16 @@ public final class ArithmeticUtils {
+      * @throws ArithmeticException if the result cannot be represented as
+      * a non-negative {@code int} value.
+      */
++    /*@ public normal_behavior
++      @   requires p != 0 && p != Integer.MIN_VALUE || q != 0 && q != Integer.MIN_VALUE || p == 0 && q == 0;
++      @   ensures \result == \dl_gcd(p, q);
++      @   ensures p == 0 && q == 0 ==> \result == 0;
++      @   ensures p != 0 || q != 0 ==> \result > 0 && p % \result == 0 && q % \result == 0;
++      @   ensures p != 0 || q != 0 ==> (\forall int d; d > 0 && p % d == 0 && q % d == 0; d <= \result);
++      @ also public exceptional_behavior
++      @   requires (p == 0 || p == Integer.MIN_VALUE) && (q == 0 || q == Integer.MIN_VALUE) && (p != 0 || q != 0);
++      @   signals_only ArithmeticException;
++      @*/
+     public static int gcd(int p, int q) {
+         // Perform the gcd algorithm on negative numbers, so that -2^31 does not
+         // need to be handled separately
+@@ -89,6 +99,10 @@ public final class ArithmeticUtils {
+             // Hence, in the successive iterations:
+             //  "a" becomes the negative absolute difference of the current values,
+             //  "b" becomes that value of the two that is closer to zero.
++            /*@ loop_invariant a < 0 && b < 0 && a % 2 != 0 && b % 2 != 0;
++              @ loop_invariant \dl_gcd(a, b) * \dl_pow(2, shift) == \dl_gcd(p, q);
++              @ decreases -(a + b);
++              @*/
+             while (a != b) {
+                 final int delta = a - b;
+                 b = Math.max(a, b);
+@@ -138,6 +152,16 @@ public final class ArithmeticUtils {
+      * @throws ArithmeticException if the result cannot be represented as
+      * a non-negative {@code long} value.
+      */
++    /*@ public normal_behavior
++      @   requires p != 0 && p != Long.MIN_VALUE || q != 0 && q != Long.MIN_VALUE || p == 0 && q == 0;
++      @   ensures \result == \dl_gcd(p, q);
++      @   ensures p == 0 && q == 0 ==> \result == 0;
++      @   ensures p != 0 || q != 0 ==> \result > 0 && p % \result == 0 && q % \result == 0;
++      @   ensures p != 0 || q != 0 ==> (\forall long d; d > 0 && p % d == 0 && q % d == 0; d <= \result);
++      @ also public exceptional_behavior
++      @   requires (p == 0 || p == Long.MIN_VALUE) && (q == 0 || q == Long.MIN_VALUE) && (p != 0 || q != 0);
++      @   signals_only ArithmeticException;
++      @*/
+     public static long gcd(long p, long q) {
+         // Perform the gcd algorithm on negative numbers, so that -2^63 does not
+         // need to be handled separately
+@@ -163,6 +187,10 @@ public final class ArithmeticUtils {
+             // Hence, in the successive iterations:
+             //  "a" becomes the negative absolute difference of the current values,
+             //  "b" becomes that value of the two that is closer to zero.
++            /*@ loop_invariant a < 0 && b < 0 && a % 2 != 0 && b % 2 != 0;
++              @ loop_invariant \dl_gcd(a, b) * \dl_pow(2, shift) == \dl_gcd(p, q);
++              @ decreases -(a + b);
++              @*/
+             while (true) {
+                 final long delta = a - b;
+ 
+@@ -212,6 +240,13 @@ public final class ArithmeticUtils {
+      * @throws ArithmeticException if the result cannot be represented as
+      * a non-negative {@code int} value.
+      */
++    /*@ public normal_behavior
++      @   requires \dl_lcm(a, b) <= Integer.MAX_VALUE;
++      @   ensures \result == \dl_lcm(a, b);
++      @ also public exceptional_behavior
++      @   requires \dl_lcm(a, b) > Integer.MAX_VALUE;
++      @   signals_only ArithmeticException;
++      @*/
+     public static int lcm(int a, int b) {
+         if (a == 0 || b == 0) {
+             return 0;
+@@ -245,6 +280,13 @@ public final class ArithmeticUtils {
+      * @throws ArithmeticException if the result cannot be represented
+      * as a non-negative {@code long} value.
+      */
++    /*@ public normal_behavior
++      @   requires \dl_lcm(a, b) <= Long.MAX_VALUE;
++      @   ensures \result == \dl_lcm(a, b);
++      @ also public exceptional_behavior
++      @   requires \dl_lcm(a, b) > Long.MAX_VALUE;
++      @   signals_only ArithmeticException;
++      @*/
+     public static long lcm(long a, long b) {
+         if (a == 0 || b == 0) {
+             return 0;
+@@ -278,6 +320,13 @@ public final class ArithmeticUtils {
+      * @return \( k^e \)
+      * @throws ArithmeticException if {@code e < 0} or the result would overflow.
+      */
++    /*@ public normal_behavior
++      @   requires e >= 0 && Integer.MIN_VALUE <= \dl_pow(k, e) && \dl_pow(k, e) <= Integer.MAX_VALUE;
++      @   ensures \result == \dl_pow(k, e);
++      @ also public exceptional_behavior
++      @   requires e < 0 || \dl_pow(k, e) < Integer.MIN_VALUE || \dl_pow(k, e) > Integer.MAX_VALUE;
++      @   signals_only ArithmeticException;
++      @*/
+     public static int pow(final int k,
+                           final int e) {
+         if (e < 0) {
+@@ -303,6 +352,10 @@ public final class ArithmeticUtils {
+         int exp = e;
+         int result = 1;
+         int k2p    = k;
++        /*@ loop_invariant 0 <= exp && exp <= 31 && result != 0 && k2p != 0;
++          @ loop_invariant result * \dl_pow(k2p, exp) == \dl_pow(k, e);
++          @ decreases exp;
++          @*/
+         while (true) {
+             if ((exp & 0x1) != 0) {
+                 result = Math.multiplyExact(result, k2p);
+@@ -340,6 +393,13 @@ public final class ArithmeticUtils {
+      * @return \( k^e \)
+      * @throws ArithmeticException if {@code e < 0} or the result would overflow.
+      */
++    /*@ public normal_behavior
++      @   requires e >= 0 && Long.MIN_VALUE <= \dl_pow(k, e) && \dl_pow(k, e) <= Long.MAX_VALUE;
++      @   ensures \result == \dl_pow(k, e);
++      @ also public exceptional_behavior
++      @   requires e < 0 || \dl_pow(k, e) < Long.MIN_VALUE || \dl_pow(k, e) > Long.MAX_VALUE;
++      @   signals_only ArithmeticException;
++      @*/
+     public static long pow(final long k,
+                            final int e) {
+         if (e < 0) {
+@@ -365,6 +425,10 @@ public final class ArithmeticUtils {
+         int exp = e;
+         long result = 1;
+         long k2p    = k;
++        /*@ loop_invariant 0 <= exp && exp <= 63 && result != 0 && k2p != 0;
++          @ loop_invariant result * \dl_pow(k2p, exp) == \dl_pow(k, e);
++          @ decreases exp;
++          @*/
+         while (true) {
+             if ((exp & 0x1) != 0) {
+                 result = Math.multiplyExact(result, k2p);
+@@ -498,6 +562,9 @@ public final class ArithmeticUtils {
+      * @param n the number to test
+      * @return true if the argument is a power of two
+      */
++    /*@ public normal_behavior
++      @   ensures \result <==> (\exists int k; 0 <= k && k < 63; n == \dl_pow(2, k));
++      @*/
+     public static boolean isPowerOfTwo(long n) {
+         return n > 0 && (n & (n - 1)) == 0;
+     }
+@@ -521,6 +588,13 @@ public final class ArithmeticUtils {
+      * the second argument.
+      * @see Integer#remainderUnsigned(int, int)
+      */
++    /*@ public normal_behavior
++      @   requires divisor != 0;
++      @   ensures \dl_unsigned_int(\result) == \dl_unsigned_int(dividend) % \dl_unsigned_int(divisor);
++      @ also public exceptional_behavior
++      @   requires divisor == 0;
++      @   signals_only ArithmeticException;
++      @*/
+     public static int remainderUnsigned(int dividend, int divisor) {
+         return Integer.remainderUnsigned(dividend, divisor);
+     }
+@@ -544,6 +618,13 @@ public final class ArithmeticUtils {
+      * the second argument.
+      * @see Long#remainderUnsigned(long, long)
+      */
++    /*@ public normal_behavior
++      @   requires divisor != 0;
++      @   ensures \dl_unsigned_long(\result) == \dl_unsigned_long(dividend) % \dl_unsigned_long(divisor);
++      @ also public exceptional_behavior
++      @   requires divisor == 0;
++      @   signals_only ArithmeticException;
++      @*/
+     public static long remainderUnsigned(long dividend, long divisor) {
+         // Adapts the divideUnsigned method to compute the remainder.
+         if (divisor < 0) {
+@@ -595,6 +676,13 @@ public final class ArithmeticUtils {
+      * the second argument
+      * @see Integer#divideUnsigned(int, int)
+      */
++    /*@ public normal_behavior
++      @   requires divisor != 0;
++      @   ensures \dl_unsigned_int(\result) == \dl_unsigned_int(dividend) / \dl_unsigned_int(divisor);
++      @ also public exceptional_behavior
++      @   requires divisor == 0;
++      @   signals_only ArithmeticException;
++      @*/
+     public static int divideUnsigned(int dividend, int divisor) {
+         return Integer.divideUnsigned(dividend, divisor);
+     }
+@@ -623,6 +711,13 @@ public final class ArithmeticUtils {
+      * the second argument.
+      * @see Long#divideUnsigned(long, long)
+      */
++    /*@ public normal_behavior
++      @   requires divisor != 0;
++      @   ensures \dl_unsigned_long(\result) == \dl_unsigned_long(dividend) / \dl_unsigned_long(divisor);
++      @ also public exceptional_behavior
++      @   requires divisor == 0;
++      @   signals_only ArithmeticException;
++      @*/
+     public static long divideUnsigned(long dividend, long divisor) {
+         // The implementation is a Java port of algorithm described in the book
+         // "Hacker's Delight 2.0" (section 9.3 "Unsigned short division from signed division").

@@ -1,0 +1,10 @@
+Tenet4J
+
+tenet4j-antt carries a binary build of AnTT and its library, from
+https://github.com/anthropics/rattle (Copyright 2026 Anthropic PBC, Apache-2.0).
+The jar has AnTT's LICENSE and NOTICE files in META-INF.
+
+These files in tenet4j-core/src/main/resources/antt/java/src come from the same
+repository (rattle/logic/semantics/integers). Tenet4J changed the names of the
+modules that they import. Their headers name their authors:
+Integer.antt, Parts.antt, Modulo.antt
