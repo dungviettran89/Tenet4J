@@ -30,6 +30,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.ElementFilter;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -106,9 +107,18 @@ public final class ContractVerifier {
                 }
                 return clauses;
             }
+
+            @Override
+            public void assumeUnchanged(VariableElement array) {
+                assumed.add("that nothing writes the array " + array.getEnclosingElement() + "." + array);
+            }
         };
         for (Contract contract : contracts.values()) {
             if (contract.assumed()) {
+                // A contract of a library counts when a proof uses it.
+                if (contract.path() != null) {
+                    assumed.add("the contract of " + typeName(contract) + "." + contract.display());
+                }
                 continue;
             }
             Unit unit = origins.get(contract);
@@ -125,7 +135,7 @@ public final class ContractVerifier {
             }
         }
         if (!problems.isEmpty() || checked.isEmpty()) {
-            return new Report(List.of(), List.of(), problems, warnings);
+            return new Report(List.of(), List.copyOf(assumed), problems, warnings);
         }
         prove(project, checked);
         List<Report.Method> proved = problems.isEmpty() ? checked.stream().map(c -> new Report.Method(

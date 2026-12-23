@@ -8,6 +8,7 @@ import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.BreakTree;
 import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.CatchTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ContinueTree;
@@ -102,6 +103,9 @@ final class ObligationGenerator {
 
         /** The {@code static invariant} clauses of a class. They are assumed. */
         List<Jml.Clause> staticInvariants(TypeElement type);
+
+        /** Notes that the proof assumes that nothing writes this static final array. */
+        void assumeUnchanged(VariableElement array);
     }
 
     ObligationGenerator(Contract contract, Contracts contracts,
@@ -124,7 +128,8 @@ final class ObligationGenerator {
         self = type;
         State state = statics(new State(new LinkedHashMap<>(), List.of()), type);
         if (isConstructor(method)) {
-            state = state.with(type, new Value.Obj(Map.of()));
+            requireNoInitializers(start);
+            state = state.with(type, new Value.Obj(type.asType(), Map.of()));
         } else if (!method.getModifiers().contains(Modifier.STATIC)) {
             state = havoc(state, type, type.asType(), "this");
         }
@@ -146,6 +151,20 @@ final class ObligationGenerator {
         Exits exits = new Exits(null, null, this::checkReturn, this::checkThrow);
         execute(contract.tree().getBody().getStatements(), 0, state, exits, end -> checkReturn(end, null));
         return obligations;
+    }
+
+    /** The compiler puts initializers into each constructor. Tenet4J does not translate them. */
+    private void requireNoInitializers(int position) {
+        for (Tree member : ((ClassTree) contract.path().getParentPath().getLeaf()).getMembers()) {
+            boolean runs = member instanceof BlockTree block && !block.isStatic()
+                || member instanceof VariableTree field && field.getInitializer() != null
+                    && source.element(path(field)) instanceof VariableElement variable && !source.isStatic(variable)
+                    && variable.getConstantValue() == null;
+            if (runs) {
+                throw new ContractException(position,
+                    "Tenet4J does not support field initializers that are no constants, and initializer blocks");
+            }
+        }
     }
 
     private static boolean isConstructor(ExecutableElement method) {
@@ -173,7 +192,16 @@ final class ObligationGenerator {
             }
         }
         for (VariableElement field : fields) {
-            if (mentioned.contains(field.getSimpleName().toString())) {
+            if (!mentioned.contains(field.getSimpleName().toString())) {
+                continue;
+            }
+            if (field.asType() instanceof ArrayType array) {
+                Bound table = table(state, field.getSimpleName().toString(), array);
+                state = table.state().with(field, table.value());
+                if (table.value() instanceof Value.Table) {
+                    contracts.assumeUnchanged(field);
+                }
+            } else {
                 state = havoc(state, field, field.asType(), field.getSimpleName().toString());
             }
         }
@@ -305,15 +333,6 @@ final class ObligationGenerator {
             case DOUBLE:
                 return new Bound(assume(bind(state, symbol, "Float"), new Formula.Range("Double.IsDouble", symbol)),
                     new Value.Real(symbol));
-            case ARRAY:
-                TypeKind component = ((ArrayType) type).getComponentType().getKind();
-                if (component != TypeKind.INT && component != TypeKind.LONG) {
-                    return new Bound(state, new Value.Opaque());
-                }
-                String length = fresh(name + "_length");
-                State bound = assume(bind(bind(state, symbol, "ℤ → ℤ"), length, "ℤ"), Formula.and(
-                    new Formula.Range("IsInt", length), Formula.compare("<=", ZERO, length)));
-                return new Bound(bound, new Value.Table(symbol, length, component == TypeKind.LONG));
             case DECLARED:
                 TypeElement element = (TypeElement) ((DeclaredType) type).asElement();
                 if (element.getKind() == ElementKind.ENUM) {
@@ -321,20 +340,39 @@ final class ObligationGenerator {
                         Formula.compare("<", symbol, Formula.number(BigInteger.valueOf(source.enumConstants(element).size()))))),
                         new Value.Num(symbol));
                 }
-                Value.Obj object = new Value.Obj(Map.of());
-                for (VariableElement field : ElementFilter.fieldsIn(element.getEnclosedElements())) {
-                    if (field.getModifiers().contains(Modifier.FINAL) && !field.getModifiers().contains(Modifier.STATIC)
-                            && isScalar(field.asType())) {
-                        String fieldName = field.getSimpleName().toString();
-                        Bound inner = unknown(state, name + "_" + fieldName, field.asType());
-                        state = inner.state();
-                        object = object.with(fieldName, inner.value());
+                Value.Obj object = new Value.Obj(type, Map.of());
+                for (TypeElement declaring = element; declaring != null; declaring = source.superclass(declaring)) {
+                    for (VariableElement field : ElementFilter.fieldsIn(declaring.getEnclosedElements())) {
+                        if (!field.getModifiers().contains(Modifier.FINAL) || field.getModifiers().contains(Modifier.STATIC)) {
+                            continue;
+                        }
+                        if (isScalar(field.asType())) {
+                            Bound inner = unknown(state, name + "_" + field.getSimpleName(), field.asType());
+                            state = inner.state();
+                            object = object.with(field, inner.value());
+                        } else if (field.asType().getKind() == TypeKind.DECLARED) {
+                            // An object in an object: nothing is known of its own fields.
+                            object = object.with(field, new Value.Obj(field.asType(), Map.of()));
+                        }
                     }
                 }
                 return new Bound(state, object);
             default:
                 return new Bound(state, new Value.Opaque());
         }
+    }
+
+    /** A static final array: an unknown function that stays the same. The build reports this assumption. */
+    private Bound table(State state, String name, ArrayType type) {
+        TypeKind component = type.getComponentType().getKind();
+        if (component != TypeKind.INT && component != TypeKind.LONG) {
+            return new Bound(state, new Value.Opaque());
+        }
+        String symbol = fresh(name);
+        String length = fresh(name + "_length");
+        State bound = assume(bind(bind(state, symbol, "ℤ → ℤ"), length, "ℤ"), Formula.and(
+            new Formula.Range("IsInt", length), Formula.compare("<=", ZERO, length)));
+        return new Bound(bound, new Value.Table(symbol, length, component == TypeKind.LONG));
     }
 
     private boolean isScalar(TypeMirror type) {
@@ -418,7 +456,8 @@ final class ObligationGenerator {
 
     /** The conversion of an assignment, an argument or a result (JLS 5.2, 5.3). */
     private static Value convert(Value value, TypeMirror target) {
-        return target.getKind() == TypeKind.DOUBLE && value instanceof Value.Num number ? Reals.of(number) : value;
+        return target.getKind() == TypeKind.DOUBLE && value instanceof Value.Num number ? Reals.of(number)
+            : value instanceof Value.Obj object ? object.as(target) : value;
     }
 
     private TreePath path(Tree tree) {
@@ -714,6 +753,7 @@ final class ObligationGenerator {
             case IdentifierTree name -> { }
             case MemberSelectTree select when source.element(path(select)) instanceof VariableElement v
                 && v.getConstantValue() != null -> { }
+            case UnaryTree u when u.getKind() == Tree.Kind.UNARY_MINUS -> requireEffectFree(u.getExpression());
             case BinaryTree b when b.getKind() == Tree.Kind.PLUS -> {
                 requireEffectFree(b.getLeftOperand());
                 requireEffectFree(b.getRightOperand());
@@ -805,7 +845,7 @@ final class ObligationGenerator {
             case MemberSelectTree select when isStaticName(select) ->
                 next.accept(state, read(select, state));
             case MemberSelectTree select -> evaluate(select.getExpression(), state, exits, (after, object) ->
-                next.accept(after, field(object, select.getIdentifier().toString(), select)));
+                next.accept(after, field(object, source.element(path(select)), select)));
             case ArrayAccessTree access -> evaluate(access.getExpression(), state, exits, (s, array) ->
                 evaluate(access.getIndex(), s, exits, (after, index) -> element(access, array, index, after, exits, next)));
             case NewClassTree created when created.getClassBody() == null && created.getEnclosingExpression() == null -> {
@@ -816,7 +856,12 @@ final class ObligationGenerator {
             case TypeCastTree cast -> evaluate(cast.getExpression(), state, exits, (after, value) -> {
                 TypeKind from = type(cast.getExpression()).getKind();
                 TypeKind to = type(cast).getKind();
-                if (from == to) {
+                if (from == TypeKind.DECLARED || to == TypeKind.DECLARED) {
+                    if (!source.isSubtype(type(cast.getExpression()), type(cast))) {
+                        throw unsupported(cast, "a cast that can fail");
+                    }
+                    next.accept(after, convert(value, type(cast)));
+                } else if (from == to) {
                     next.accept(after, value);
                 } else if (to == TypeKind.DOUBLE) {
                     next.accept(after, new Value.Real(real(value, cast)));
@@ -846,11 +891,11 @@ final class ObligationGenerator {
         }
     }
 
-    private Value field(Value object, String name, Tree tree) {
-        Value value = object instanceof Value.Obj o ? o.fields().get(name)
-            : object instanceof Value.Table t && name.equals("length") ? new Value.Num(t.length()) : null;
+    private Value field(Value object, Element field, Tree tree) {
+        Value value = object instanceof Value.Obj o && field instanceof VariableElement variable ? o.fields().get(variable)
+            : object instanceof Value.Table t && field.getSimpleName().contentEquals("length") ? new Value.Num(t.length()) : null;
         if (value == null) {
-            throw unsupported(tree, "reading the field '" + name + "'");
+            throw unsupported(tree, "reading the field '" + field + "'");
         }
         return value;
     }
@@ -878,7 +923,7 @@ final class ObligationGenerator {
             if (!element.getModifiers().contains(Modifier.FINAL)) {
                 throw unsupported(tree, "writing '" + tree + "', which is not final");
             }
-            return state.with(self, ((Value.Obj) state.variables().get(self)).with(element.getSimpleName().toString(), value));
+            return state.with(self, ((Value.Obj) state.variables().get(self)).with((VariableElement) element, value));
         }
         return state.with(local(tree, state, false), value);
     }
@@ -898,7 +943,7 @@ final class ObligationGenerator {
         }
         if (element.getKind() == ElementKind.FIELD && !source.isStatic(element) && element.getEnclosingElement().equals(self)
                 && state.variables().get(self) instanceof Value.Obj object) {
-            return field(object, element.getSimpleName().toString(), tree);
+            return field(object, element, tree);
         }
         if (element instanceof VariableElement variable && variable.getConstantValue() != null) {
             switch (variable.getConstantValue()) {
@@ -1202,7 +1247,7 @@ final class ObligationGenerator {
             }
         });
         if (object != null) {
-            parameters.put(type, object);
+            parameters.put(type, object instanceof Value.Obj o ? o.as(type.asType()) : object);
         }
         for (int i = 0; i < values.size(); i++) {
             parameters.put(method.getParameters().get(i), values.get(i));

@@ -80,6 +80,13 @@ class ContractVerifierTest {
         /*@ ensures \\result <==> x > 0 && y > 0; */
         static boolean both(int x, int y) { return x > 0 && y > 0; }
         """,
+        """
+        static class C { final int x; /*@ ensures this.x == x; */ C(int x) { this.x = x; }
+            /*@ ensures \\result == x; */ final int m() { return x; } }
+        static class D extends C { final int x; D(int a, int b) { super(a); this.x = b; } }
+        /*@ ensures \\result == c.x; */ static int get(C c) { return c.x; }
+        /*@ ensures \\result == c.x; */ static int f(D d, C c) { return get(d) - get(d) + c.m(); }
+        """,
         // Objects with final fields.
         """
         private final int size;
@@ -242,6 +249,57 @@ class ContractVerifierTest {
         // Recursion that does not end.
         "/*@ ensures false; measured_by n; */ static int count(int n) { return count(n); }",
         "/*@ ensures false; measured_by n; */ static int count(int n) { return count(n - 1); }",
+        """
+        static class C { final int x; /*@ ensures this.x == x; */ C(int x) { this.x = x; }
+            /*@ ensures \\result == x; */ final int m() { return x; } }
+        static class D extends C { final int x; D(int a, int b) { super(a); this.x = b; } }
+        /*@ ensures \\result == c.x; */ static int get(C c) { return c.x; }
+        /*@ ensures \\result == d.x; */ static int f(D d) { C c = d; return c.x; }
+        """,
+        """
+        static class C { final int x; /*@ ensures this.x == x; */ C(int x) { this.x = x; }
+            /*@ ensures \\result == x; */ final int m() { return x; } }
+        static class D extends C { final int x; D(int a, int b) { super(a); this.x = b; } }
+        /*@ ensures \\result == c.x; */ static int get(C c) { return c.x; }
+        /*@ ensures \\result == d.x; */ static int f(D d) { return ((C) d).x; }
+        """,
+        """
+        static class C { final int x; /*@ ensures this.x == x; */ C(int x) { this.x = x; }
+            /*@ ensures \\result == x; */ final int m() { return x; } }
+        static class D extends C { final int x; D(int a, int b) { super(a); this.x = b; } }
+        /*@ ensures \\result == c.x; */ static int get(C c) { return c.x; }
+        /*@ ensures \\result == d.x; */ static int f(D d) { return d.m(); }
+        """,
+        """
+        static class C { final int x; /*@ ensures this.x == x; */ C(int x) { this.x = x; }
+            /*@ ensures \\result == x; */ final int m() { return x; } }
+        static class D extends C { final int x; D(int a, int b) { super(a); this.x = b; } }
+        /*@ ensures \\result == c.x; */ static int get(C c) { return c.x; }
+        /*@ ensures \\result == d.x; */ static int f(D d) { return get(d); }
+        """,
+        """
+        static class C { final int x; /*@ ensures this.x == x; */ C(int x) { this.x = x; }
+            /*@ ensures \\result == x; */ final int m() { return x; } }
+        static class D extends C { final int x; D(int a, int b) { super(a); this.x = b; } }
+        /*@ ensures \\result == c.x; */ static int get(C c) { return c.x; }
+        /*@ ensures true; */ static int f(C c) { return ((D) c).x; }
+        """,
+        // Initializers run in the constructor.
+        """
+        static int zero = 0;
+        static class I { final int a; final int b = 1 / zero;
+            /*@ normal_behavior ensures this.a == 1; */ I() { this.a = 1; } }
+        """,
+        """
+        static class J { final int a; { if (true) { throw new IllegalStateException(); } }
+            /*@ normal_behavior ensures this.a == 1; */ J() { this.a = 1; } }
+        """,
+        // Another method can write an array that it gets.
+        """
+        /*@ skipesc ensures true; */ static void scribble(int[] a) { a[0] = a[0] + 1; }
+        /*@ requires a.length > 0; ensures \\result == 0; */
+        static int param(int[] a) { int x = a[0]; scribble(a); return a[0] - x; }
+        """,
         // A NaN is neither below zero nor above.
         "/*@ ensures \\result >= 0; */ static double positive(double x) { return Math.max(x, 0d); }",
         "/*@ ensures \\result; */ static boolean total(double x) { return x < 0 || x >= 0; }",
@@ -382,5 +440,16 @@ class ContractVerifierTest {
         assertTrue(report.succeeded(), report.problems()::toString);
         assertEquals(1, report.proved().size());
         assertEquals(2, report.assumed().size());
+
+        report = verify("/*@ skipesc ensures \\result == 1; */ static int never() { return 2; }");
+        assertEquals(1, report.assumed().size());
+
+        report = verify("""
+            private static final int[] TABLE = {1};
+            /*@ requires i == 0 && TABLE.length > 0; ensures \\result == TABLE[0]; */
+            static int at(int i) { return TABLE[i]; }
+            """);
+        assertTrue(report.succeeded(), report.problems()::toString);
+        assertEquals(List.of("that nothing writes the array Sample.TABLE"), report.assumed());
     }
 }

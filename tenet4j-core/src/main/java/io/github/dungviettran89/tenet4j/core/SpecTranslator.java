@@ -158,7 +158,7 @@ final class SpecTranslator {
             value = scope.apply(parts[0]);
         }
         if (value == null && scope.apply("this") instanceof Value.Obj self) {
-            value = self.fields().get(parts[0]);
+            value = self.field(parts[0]);
         }
         if (value == null) {
             value = constants.apply(name.name());
@@ -174,7 +174,7 @@ final class SpecTranslator {
     }
 
     private static Value field(int position, Value object, String name) {
-        Value value = object instanceof Value.Obj o ? o.fields().get(name)
+        Value value = object instanceof Value.Obj o ? o.field(name)
             : object instanceof Value.Table t && name.equals("length") ? new Value.Num(t.length()) : null;
         if (value == null) {
             throw new ContractException(position, "Tenet4J knows no final field '" + name + "' here");

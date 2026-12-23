@@ -124,6 +124,10 @@ final class JavaSource {
         return trees.getTree(element);
     }
 
+    TypeElement superclass(TypeElement type) {
+        return types.asElement(type.getSuperclass()) instanceof TypeElement parent ? parent : null;
+    }
+
     boolean isSubtype(TypeMirror type, TypeMirror of) {
         return types.isSubtype(type, of);
     }
